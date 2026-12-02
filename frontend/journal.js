@@ -2,7 +2,7 @@
 (() => {
   const $ = selector => document.querySelector(selector);
   let records = [], photoRows = [], photoUntil = 0, photoDay = localToday;
-  let photoGeneration = 0, photoUrls = [], photoTimer, refreshGeneration = 0;
+  let photoGeneration = 0, photoUrls = [], photoTimer, refreshGeneration = 0, hostedPhotoOpen = false;
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
   const timeNow = () => new Date().toTimeString().slice(0, 5);
   const element = (tag, text, className) => {
@@ -173,12 +173,12 @@
 
   function clearImages() { photoGeneration++; for (const url of photoUrls) URL.revokeObjectURL(url); photoUrls = []; $('#photo-gallery').replaceChildren(); }
   function hidePhotos() {
-    photoUntil = 0; clearTimeout(photoTimer); clearImages(); photoRows = [];
+    photoUntil = 0; hostedPhotoOpen = false; clearTimeout(photoTimer); clearImages(); photoRows = [];
     $('#photo-private').hidden = true; $('#photo-unlock-card').hidden = false;
     $('#photo-form').reset(); $('#photo-calendar').replaceChildren(); $('#photo-categories').replaceChildren();
     $('#photo-filter').replaceChildren(new Option('All categories', '')); $('#photo-day-title').textContent = '';
     $('#photo-unlock-form').elements.password.value = '';
-    $('#photo-status').textContent = 'Photos locked. Re-enter your password to view them.';
+    $('#photo-status').textContent = window.FITNESSOS_HOSTED ? 'Gallery hidden on this screen.' : 'Photos locked. Re-enter your password to view them.';
   }
   async function lockPhotos() {
     hidePhotos();
@@ -187,10 +187,21 @@
   }
   async function loadPhotos() {
     if (window.FITNESSOS_HOSTED) {
-      $('#photo-unlock-card').hidden = true;
-      $('#photo-private').hidden = true;
-      $('[data-view="photos"] .page-heading p').textContent = 'Photos remain available in the local app. Hosted photo protection is not ready yet.';
-      $('#photo-status').textContent = 'Photo upload, viewing and photo backups are disabled here.';
+      if (!hostedPhotoOpen) { hidePhotos(); return; }
+      photoUntil = Math.floor(Date.now()/1000) + 3600;
+      const response = await apiFetch('/api/photos', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Could not load your private photos.');
+      photoRows = await response.json();
+      if (location.hash !== '#photos' || !hostedPhotoOpen) { hidePhotos(); return; }
+      $('#photo-private').hidden = false; $('#photo-unlock-card').hidden = true;
+      if (!$('#photo-form').elements.activity_date.value) $('#photo-form').elements.activity_date.value = today();
+      clearTimeout(photoTimer); photoTimer = setTimeout(hidePhotos, 3600000);
+      const categories = [...new Set(photoRows.map(row => row.data.category))].sort();
+      const previous = $('#photo-filter').value;
+      $('#photo-filter').replaceChildren(new Option('All categories', '')); $('#photo-categories').replaceChildren();
+      for (const category of categories) { $('#photo-filter').add(new Option(category, category)); $('#photo-categories').append(new Option(category)); }
+      $('#photo-filter').value = categories.includes(previous) ? previous : '';
+      renderPhotoCalendar();
       return;
     }
     const status = await readFeature('/api/photos/status');
@@ -240,6 +251,13 @@
         const url = URL.createObjectURL(blob); photoUrls.push(url);
         const figure = element('figure'); const img = element('img'); img.src = url; img.alt = `${row.data.category}, ${row.data.activity_date}`;
         figure.append(img, element('figcaption', row.data.category)); $('#photo-gallery').append(figure);
+        if (window.FITNESSOS_HOSTED) {
+          const download = action('Download photo', () => {
+            const link = document.createElement('a'); link.href = url;
+            link.download = `${row.data.activity_date}-${row.id}.jpg`; link.click();
+          });
+          download.className = 'secondary-button'; figure.append(download);
+        }
       } catch (error) { if (generation === photoGeneration) { hidePhotos(); $('#photo-status').textContent = error.message; } return; }
     }
   }
@@ -338,7 +356,10 @@
     },loadCalories); });
     $('#photo-unlock-form').addEventListener('submit', async event => {
       event.preventDefault(); const target=event.currentTarget, button=target.querySelector('button'); button.disabled=true;
-      try { await postBackup('/api/photos/unlock',fields(target)); target.elements.password.value=''; await loadPhotos(); $('#photo-status').textContent='Unlocked for five minutes.'; }
+      try {
+        if (window.FITNESSOS_HOSTED) { hostedPhotoOpen=true; await loadPhotos(); $('#photo-status').textContent='Gallery open on this screen. Hiding it is not a second authentication step.'; }
+        else { await postBackup('/api/photos/unlock',fields(target)); target.elements.password.value=''; await loadPhotos(); $('#photo-status').textContent='Unlocked for five minutes.'; }
+      }
       catch(error) { target.querySelector('.status').textContent=error.message; } finally { button.disabled=false; }
     });
     $('#photo-lock').addEventListener('click', () => lockPhotos().catch(showError));
@@ -354,7 +375,7 @@
     window.addEventListener('storage', event => { if(event.key==='fitnessos-photo-lock') hidePhotos(); });
     window.addEventListener('pagehide', () => { if(photoUntil) navigator.sendBeacon('/api/photos/lock',new Blob(['{}'],{type:'application/json'})); });
     document.addEventListener('visibilitychange', () => { if(document.hidden && photoUntil) lockPhotos().catch(()=>{}); });
-    setInterval(async () => { if(photoUntil) { try { if(!(await readFeature('/api/photos/status')).until) hidePhotos(); } catch { hidePhotos(); } } },10000);
+    setInterval(async () => { if(photoUntil && !window.FITNESSOS_HOSTED) { try { if(!(await readFeature('/api/photos/status')).until) hidePhotos(); } catch { hidePhotos(); } } },10000);
     const comparison=element('section'); comparison.id='strength-comparison'; $('#progress-list').previousElementSibling.before(comparison);
     progressExercise.addEventListener('change',compareStrength);
     // Keep the existing metric selection and data source; replace decorative bars with a labelled line.

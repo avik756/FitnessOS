@@ -11,7 +11,7 @@ CREATE COLLATION IF NOT EXISTS fitnessos.nocase (provider = icu, locale = 'und-u
 
 CREATE TABLE fitnessos.journal (
   user_id uuid NOT NULL DEFAULT nullif(current_setting('fitnessos.user_id', true), '')::uuid,
-  id text NOT NULL, kind text NOT NULL CHECK(kind IN ('water','sleep','steps','checkin','food','workout')),
+  id text NOT NULL, kind text NOT NULL CHECK(kind IN ('water','sleep','steps','checkin','food','workout','photo')),
   data text NOT NULL, created_at text NOT NULL,
   sort_id bigint GENERATED ALWAYS AS IDENTITY,
   PRIMARY KEY(user_id,id)

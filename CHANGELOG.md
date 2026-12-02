@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-02 - Hosted identity and private photo increment
+
+- Added a Google PKCE sign-in start and callback to the hosted Python boundary while keeping invited email-link sign-in. The verifier stays in a short-lived HttpOnly cookie; the resulting Supabase identity must pass the existing verified-email allowlist before a session is issued.
+- Added a private Supabase Storage bucket with owner-folder policies and allowed the `photo` journal kind in hosted PostgreSQL. Hosted photo uploads remain bounded JPEGs and store only metadata in the account's journal. Reads check the owner-scoped metadata row and use the user's JWT to retrieve the private object.
+- Reused the Photos calendar and gallery with an explicitly labelled screen curtain and individual image downloads. Hosted JSON backups exclude photo metadata and bytes and say so in the UI. Avik authorized release of this increment; browser OAuth, photo round-trip and complete photo recovery still require review.
+
 ## 2026-12-02 - Calm Pages canvas and sidebar correction
 
 - Fixed expanded sidebar groups so their height pushes later sections down. Matched Pages and Tools typography and made the Pages heading collapsible.

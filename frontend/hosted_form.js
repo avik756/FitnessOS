@@ -13,6 +13,10 @@
   document.querySelector('label[for="auth-password"]').hidden = true;
   document.querySelector('.auth-note').textContent = 'Your records are saved to your private hosted account. Internet is required to save and load records.';
   button.textContent = 'Email me a sign-in link';
+  const google = document.createElement('button');
+  google.type = 'button'; google.className = 'secondary-button'; google.textContent = 'Continue with Google';
+  button.after(google);
+  if (new URLSearchParams(location.search).has('error')) status.textContent = 'Google sign-in could not finish. Try again.';
   form.hidden = false;
   fetch('/api/auth/status', {cache:'no-store'}).then(r => r.json()).then(result => {
     if (result.authenticated) location.replace('/');
@@ -29,5 +33,15 @@
       status.textContent = 'Check your inbox and open the link in this browser. If it expired, request a fresh link.';
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }
+  });
+  google.addEventListener('click', async () => {
+    google.disabled = true; status.textContent = 'Opening Google sign-in…';
+    try {
+      const response = await fetch('/api/auth/google/start', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({remember:document.querySelector('#remember-me').checked})});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not start Google sign-in.');
+      location.assign(result.url);
+    } catch (error) { status.textContent = error.message; google.disabled = false; }
   });
 })();
