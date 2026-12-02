@@ -244,7 +244,9 @@ class HostedHandler(Handler):
                 allowed_user(auth_request('/user', token=tokens['access_token']))
                 self._set_tokens(tokens, self.cookie_value(REMEMBER) == '1')
                 return self.redirect('/')
-            except (AuthError, KeyError):
+            except AuthError as error:
+                return self.redirect('/login?error=not-invited' if error.status == 403 else '/login?error=google')
+            except KeyError:
                 return self.redirect('/login?error=google')
         if path in ('/hosted_ui.js', '/hosted_login.js', '/hosted_form.js', '/auth/callback'):
             filename = 'hosted_callback.html' if path == '/auth/callback' else path[1:]

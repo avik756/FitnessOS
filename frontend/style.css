@@ -738,6 +738,19 @@ input:not([type=checkbox]),select,textarea,.recent-button,.chip-button {backgrou
 .auth-card .phone-install {margin-top:22px;padding:18px}
 .auth-card .phone-install h2 {margin:0 0 8px;font-size:1.1rem}
 .auth-card .phone-install p {margin:0}
+.auth-hosted .auth-card {width:min(100%,460px);padding:clamp(24px,4vw,38px)}
+.auth-hosted .auth-card h2 {margin:10px 0 8px;font-size:clamp(1.7rem,3vw,2rem)}
+.auth-hosted .auth-card > .muted {margin:0 0 21px;line-height:1.45}
+.auth-hosted #auth-form {display:flex;flex-direction:column}
+.auth-hosted .auth-google-button {width:100%;min-height:52px;margin-top:0}
+.auth-hosted .auth-divider {display:flex;align-items:center;gap:12px;margin:20px 0 8px;color:var(--muted);font-size:.78rem}
+.auth-hosted .auth-divider::before,.auth-hosted .auth-divider::after {content:"";height:1px;flex:1;background:var(--line)}
+.auth-hosted #auth-form > label[for="auth-name"] {margin:7px 0}
+.auth-hosted #auth-form .checkbox-row {margin:0 0 17px}
+.auth-hosted #auth-button {width:100%;min-height:50px;margin-top:12px}
+.auth-hosted #auth-status {margin:12px 0 0}
+.auth-hosted #auth-status:empty {display:none}
+.auth-hosted .auth-note {margin:20px 0 0;padding-top:15px}
 @media(max-width:760px) {
   .auth-story .brand {position:static;font-size:1.28rem}
   .auth-story h1 {font-size:2rem}

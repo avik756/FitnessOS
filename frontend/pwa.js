@@ -1,6 +1,9 @@
 (() => {
-  const container = document.querySelector('#view-settings .settings-grid') || document.querySelector('.auth-card');
-  if (!container) return;
+  const container = document.querySelector('#view-settings .settings-grid');
+  if (!container) {
+    if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    return;
+  }
   const section=document.createElement('section'); section.className='card phone-install';
   const title=document.createElement('h2');title.textContent='Use on your phone';
   const text=document.createElement('p');text.className='muted';
@@ -12,7 +15,9 @@
       ? 'Installed. Records still save to the connected server; installation does not enable offline logging.'
       : !window.isSecureContext
         ? 'For installation, open the HTTPS app or use Chrome USB forwarding to localhost. A plain Wi-Fi HTTP address only supports browser testing.'
-        : 'In Chrome, open the menu and choose Add to Home screen or Install app when offered. Local testing still needs your laptop server.';
+        : window.FITNESSOS_HOSTED
+          ? 'In Chrome, open the menu and choose Add to Home screen or Install app when offered. Your records save to your private hosted account while online.'
+          : 'In Chrome, open the menu and choose Add to Home screen or Install app when offered. Local testing still needs your laptop server.';
   }
   guidance();
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();prompt=event;install.hidden=false;});
