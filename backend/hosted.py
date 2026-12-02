@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import uuid
+from time import perf_counter
 from http.cookies import SimpleCookie, CookieError
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
@@ -140,7 +141,7 @@ class HostedHandler(Handler):
             content = content.replace(b'src="/login.js"', b'src="/hosted_form.js"')
         headers = tuple(extra_headers) + tuple(self._cookies_out) + (
             ('Referrer-Policy', 'no-referrer'), ('X-Frame-Options', 'DENY'),
-            ('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
+            ('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
         )
         self._cookies_out = []
         return super().send_bytes(status, content, content_type, disposition, headers)
@@ -187,7 +188,7 @@ class HostedHandler(Handler):
         # Public assets do not need a remote identity lookup for every CSS/JS request.
         asset = (STATIC / path.lstrip('/')).resolve()
         if (asset.is_relative_to(STATIC.resolve()) and asset.is_file()
-                and (asset.suffix in ('.js', '.css', '.png', '.webmanifest') or path in ('/offline.html', '/journal.html'))):
+                and (asset.suffix in ('.js', '.css', '.png', '.svg', '.webmanifest') or path in ('/offline.html', '/journal.html'))):
             mime = 'application/manifest+json' if asset.suffix == '.webmanifest' else mimetypes.guess_type(asset.name)[0] or 'application/octet-stream'
             return self.send_bytes(200, asset.read_bytes(), mime)
         return super().do_GET()
@@ -253,7 +254,9 @@ class HostedHandler(Handler):
             self.send_json(503, {'error': 'Hosted service is unavailable. Your save was not confirmed; keep your draft and retry.'})
 
     def do_GET(self):
+        self._request_start = perf_counter()
         self._dispatch(self._get)
 
     def do_POST(self):
+        self._request_start = perf_counter()
         self._dispatch(self._post)

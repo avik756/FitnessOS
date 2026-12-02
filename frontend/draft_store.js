@@ -116,11 +116,17 @@
   }
   async function saved(form) {
     const entry=forms.get(form.id);if(!entry)return;
+    const old=entry.pending?.payload;
+    const changed=old && [...Object.entries(old)].some(([name,value])=>{
+      const field=form.elements.namedItem(name);
+      return field && String(field.value)!==String(value);
+    });
     entry.pending=null;entry.saving=false;entry.dirty=false;
     await enqueue(entry,async()=>{
       try{await storage(form.id,'delete');report(entry,'Saved to the connected server.');}
       catch{report(entry,'Saved to the server, but could not clear the device draft. Check History before restoring it.');}
     });
+    if(changed)await keep(entry);
   }
   async function capture(form) {await ready;const entry=forms.get(form.id);if(entry){if(entry.recovery)throw new Error('Restore or discard the earlier device draft first.');await keep(entry);}}
   async function clearAll() {

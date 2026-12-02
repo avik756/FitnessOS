@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const context={window:{},Date,Promise,performance:{now:()=>0},sessionStorage:{getItem:()=>null},console};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(__dirname+'/data_store.js','utf8'),context);
+const store=context.window.FitnessData;
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+(async()=>{
+  store.activate('account-a');
+  let calls=0,finish;
+  const pending=new Promise(resolve=>finish=resolve);
+  const first=store.get('sets',()=>{calls++;return pending;});
+  const second=store.get('sets',()=>{calls++;return pending;});
+  await tick();assert.equal(calls,1,'simultaneous readers share one request');
+  finish([{id:1}]);await Promise.all([first,second]);
+  assert.equal(store.peek('sets').length,1);
+  const cached=await store.get('sets',()=>{throw Error('unexpected request');});assert.equal(cached.length,1);
+  let oldFinish;
+  const old=store.refresh('sets',()=>new Promise(resolve=>oldFinish=resolve));
+  await tick();store.activate('account-b');oldFinish([{id:1}]);
+  await assert.rejects(old,/newer request/);
+  assert.equal(store.peek('sets'),undefined,'late response cannot cross accounts');
+  store.put('sets',[{id:2}]);store.invalidate(['sets']);assert.equal(store.peek('sets'),undefined);
+  console.log('Account scope, in-flight deduplication, expiry and stale-response checks passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

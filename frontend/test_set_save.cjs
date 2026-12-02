@@ -11,16 +11,18 @@ async function scenario(keepValues, fail = false) {
   const primary = {disabled:false,dataset:{}}, another = {disabled:false,dataset:{keepValues:'true'}};
   const fields = {activity_date:'2026-11-18',exercise:'Bench',reps:'8',load:'40',unit:'kg',load_type:'total'};
   const form = {
-    elements:Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,{value,focus(){}}])),
+    elements:Object.assign(Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,{value,focus(){}}])),{namedItem(key){return this[key];}}),
     querySelectorAll:()=>[primary,another], getClientRects:()=>[{}],
     addEventListener:(type, callback)=>handler=callback
   };
   const events=[];
   const context = {
-    form, saveButton:primary, FormData:class {get(key){return fields[key];}},
+    form, saveButton:primary, setInFlight:false, pendingByRequest:new Map(), pendingSets:{prepend(){}}, performance:{now:()=>0},location:{hash:'#log'},
+    document:{createElement:()=>({children:[],append(...children){this.children.push(...children);},querySelector(selector){return selector==='button'?this.children.find(n=>n.type==='button'):this.children.find(n=>n.className==='set-state');},dataset:{}})},FitnessData:{mutate(){},invalidate(){},invalidateWhere(){}},
+    FormData:class {get(key){return form.elements[key].value;}},
     apiFetch:async()=>{calls++;await responseReady;return {ok:!fail,json:async()=>fail?{error:'Failed'}:{...fields,reps:8,load:'40'}};},
     showSaveStatus(){},lastSavedSet:null,lastSavedDetails:{},lastSavedCard:{},describeSet:()=>'',
-    window:{dispatchEvent:event=>events.push(event)},Event:class {constructor(type){this.type=type;}},
+    window:{dispatchEvent:event=>events.push(event),FitnessMetrics:{mark(){}}},Event:class {constructor(type){this.type=type;}},
     CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}},
     loadExercises:async()=>{},loadHistory:async()=>{},loadRecentExercises:async()=>{},loadOverview:async()=>{},loadProgress:async()=>{}
   };
@@ -28,6 +30,7 @@ async function scenario(keepValues, fail = false) {
   const event = {preventDefault(){},submitter:keepValues?another:primary};
   const pending = handler(event);
   await handler(event);
+  await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls,1,'Concurrent submits must not duplicate a set');
   release();await pending;
   assert.equal(primary.disabled,false);assert.equal(another.disabled,false);

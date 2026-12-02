@@ -1,6 +1,6 @@
 <section data-view="daily" class="view" hidden>
   <div class="page-heading"><span class="eyebrow">Daily life</span><h1>Your daily journal</h1><p>Record what happened and how you felt. Blank ratings mean unknown.</p></div>
-  <label for="journal-date">Day to record and review</label><input id="journal-date" type="date" required>
+  <section class="card journal-date-panel"><h2>Selected day</h2><label for="journal-date">Day to record and review</label><input id="journal-date" type="date" required></section>
   <div class="two-column stacked-card">
     <section class="card"><h2>Water</h2><p id="water-total" class="daily-total">Loading…</p>
       <form id="water-form"><label>Time <input name="time" type="time"></label><label>Amount (ml) <input name="ml" type="number" min="1" max="5000" value="250" required></label><div class="quick-links"><button class="secondary-button" type="button" data-water="250">Add 250 ml</button><button class="secondary-button" type="button" data-water="500">Add 500 ml</button><button class="primary-button" type="submit">Add amount</button></div><p class="status" role="status"></p></form>

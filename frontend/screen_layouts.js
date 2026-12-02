@@ -1,6 +1,6 @@
 /* Keep the original live DOM and event handlers while composing each tool page. */
 (() => {
-  const routes=['home','workouts','history','calories','daily','body','foods','make','progress'];
+  const routes=['workouts','history','calories','daily','body','foods','make','progress'];
   const mounted=new Map();let workspace,journalLoaded=false;
   const button=(text,action)=>{const b=document.createElement('button');b.type='button';b.className='text-button';b.textContent=text;b.onclick=action;return b;};
   function mount(route){
@@ -19,9 +19,16 @@
     const defaultColumns=['home','daily','history','body'].includes(route)?2:1;
     const homeTitles=['Sets logged','Days with records','Pick up where you left off','Quick start','Your workspace','Your pages'];
     const defaults=panels.map((panel,index)=>({id:route==='home'?['home-sets','home-days','home-recent','home-quick','home-workspace','home-pages'][index]:panel.id||panel.querySelector('[id]')?.id||`${route}-panel-${index}`,hidden:false,collapsed:false,span:route==='home'&&index>=4?2:1}));
-    const layout=()=>{const saved=state.screen_layouts[route]||{columns:defaultColumns,panels:[]};return {...saved,panels:[...saved.panels,...defaults.filter(d=>!saved.panels.some(p=>p.id===d.id))]};};
+    const layout=()=>{const saved=state.screen_layouts[route]||{columns:defaultColumns,panels:[]};
+      const fresh=defaults.filter(d=>!saved.panels.some(p=>p.id===d.id));
+      if(route==='home'&&!state.screen_layouts[route]){
+        const priority=['home-quick','home-recent','home-sets','home-days','home-workspace','home-pages'];
+        fresh.sort((a,b)=>priority.indexOf(a.id)-priority.indexOf(b.id));
+      }
+      return {...saved,panels:[...saved.panels,...fresh]};};
     function edit(change){const value=JSON.parse(JSON.stringify(layout()));change(value);state.screen_layouts[route]=value;persist();render();}
     const customize=button('Customize page',()=>{editing=!editing;render();});
+    customize.classList.add('customize-toggle');
     const columns=document.createElement('select');columns.setAttribute('aria-label','Page columns');columns.append(new Option('One column','1'),new Option('Two columns','2'));columns.onchange=()=>edit(l=>l.columns=Number(columns.value));
     const restore=document.createElement('select');restore.setAttribute('aria-label','Restore hidden panel');restore.onchange=()=>{if(restore.value)edit(l=>{const p=l.panels.find(p=>p.id===restore.value);if(p)p.hidden=false;});};
     const reset=button('Reset layout',()=>{if(confirm('Restore this page\'s original layout? Your records and form drafts stay intact.'))edit(l=>Object.assign(l,{columns:defaultColumns,panels:defaults.map(p=>({...p}))}));});
@@ -93,6 +100,7 @@
     panels.forEach((panel,index)=>register(panel,defaults[index].id,index));
     for(const empty of view.querySelectorAll('.two-column,.home-grid,.stat-grid'))if(!empty.children.length)empty.remove();
     function render(){
+      document.documentElement.classList.toggle('is-customizing',editing);
       const value=layout();grid.dataset.columns=value.columns;grid.classList.toggle('editing-layout',editing);customize.textContent=editing?'Done customizing':'Customize page';columns.value=value.columns;hint.hidden=columns.hidden=restore.hidden=add.hidden=reset.hidden=!editing;
       restore.replaceChildren(new Option('Restore hidden panel…',''));
       // New application panels are appended once; unknown saved IDs stay available for future versions.
@@ -107,11 +115,18 @@
       if(entry.wrapper.hidden||entry.panel.hidden)edit(l=>{const p=l.panels.find(p=>p.id===entry.wrapper.dataset.panel);if(p){p.hidden=false;p.collapsed=false;}});
       target.closest('details')?.setAttribute('open','');}});
     render();
+    if(!view.hidden)window.dispatchEvent(new CustomEvent('view-activated',{detail:{route}}));
   }
   function init(){for(const route of routes)mount(route);}
   window.addEventListener('workspace-ready',({detail})=>{workspace=detail;detail.state.screen_layouts||={};init();});
   window.addEventListener('journal-ready',()=>{journalLoaded=true;init();});
   window.addEventListener('records-changed',()=>{for(const view of document.querySelectorAll('.composable-grid .record-view'))view.refreshRecords?.();});
+  window.addEventListener('record-changed',event=>{const type=event.detail?.type;
+    const kind=type==='set'?'sets':['water','sleep','checkin','steps'].includes(type)?'journal':type==='calories'||type==='food'?'meals':type==='body'?'body':type==='workout'?'workouts':null;
+    if(!kind)return;
+    FitnessData.invalidateWhere(key=>key.startsWith(`/api/record-view?kind=${kind}`));
+    for(const view of document.querySelectorAll('.composable-grid .record-view'))if(view.dataset.kind===kind&&view.getClientRects().length)view.refreshRecords?.(false);
+  });
   window.addEventListener('workspace-reset',()=>{workspace.state.screen_layouts||={};for(const page of mounted.values())page.render();});
   window.addEventListener('reveal-panel',event=>{for(const page of mounted.values())page.reveal(event.detail);});
   document.addEventListener('click',event=>{const link=event.target.closest('[data-quick-focus]');if(!link)return;const target=document.querySelector(link.dataset.quickFocus);if(target)for(const page of mounted.values())page.reveal(target);},true);

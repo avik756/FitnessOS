@@ -23,8 +23,19 @@
     buttons.forEach(button => button.disabled = true); status.textContent = 'Saving…';
     try {
       await window.FitnessDrafts?.capture(formNode);
-      await work(); await window.FitnessDrafts?.saved(formNode); window.dispatchEvent(new Event('records-changed')); status.textContent = window.FITNESSOS_HOSTED ? "Saved to your account." : "Saved in this computer's database.";
-      try { await after?.(); await refresh(); }
+      const result=await work(); await window.FitnessDrafts?.saved(formNode);
+      const kind=formNode.id.replace('-form','');
+      if(result?.id && result?.kind) {
+        records=[result,...records.filter(row=>row.id!==result.id)];
+        FitnessData.put('/api/journal',records);
+      } else FitnessData.invalidate(['/api/journal']);
+      FitnessData.invalidate([`/api/day?date=${encodeURIComponent($('#journal-date').value)}`]);
+      const viewKind=['water','sleep','steps','checkin'].includes(kind)?'journal':kind==='food'?'journal':kind==='start-workout'?'workouts':kind==='food-log'?'meals':null;
+      if(viewKind)FitnessData.invalidateWhere(key=>key.startsWith(`/api/record-view?kind=${viewKind}`));
+      if(kind==='food-log')FitnessData.invalidate(['/api/calories']);
+      window.dispatchEvent(new CustomEvent('record-changed',{detail:{type:kind,record:result,activityDate:$('#journal-date').value}}));
+      status.textContent = window.FITNESSOS_HOSTED ? "Saved to your account." : "Saved in this computer's database.";
+      try { await after?.(); if(['daily','workouts','foods'].includes(location.hash.slice(1))) await refresh(); }
       catch { status.textContent = 'Saved, but the display could not refresh. Reload to review.'; }
     } catch (error) {
       status.textContent = `${error.message} Could not confirm a save. Your draft remains; check history before retrying.`;
@@ -254,9 +265,10 @@
     for (const [value,y] of [[top,25],[bottom,165]]) {
       const text = document.createElementNS(ns,'text'); text.setAttribute('x','2'); text.setAttribute('y',String(y)); text.textContent = value.toFixed(1); svg.append(text);
     }
-    const line = document.createElementNS(ns,'polyline'); line.setAttribute('points',coords.map(p=>p.join(',')).join(' ')); line.setAttribute('fill','none'); line.setAttribute('stroke','#252525'); line.setAttribute('stroke-width','3'); svg.append(line);
-    coords.forEach(([x,y],i) => { const dot = document.createElementNS(ns,'circle'); dot.setAttribute('cx',x); dot.setAttribute('cy',y); dot.setAttribute('r','4'); dot.setAttribute('fill','#252525'); const tip = document.createElementNS(ns,'title'); tip.textContent=`${points[i].date}: ${points[i].value.toFixed(1)}`; dot.append(tip); svg.append(dot); });
-    container.append(svg, element('p', `${points[0].date} → ${points.at(-1).date}. Each point is one recorded entry; spacing is by entry, not elapsed time. Vertical scale ${bottom.toFixed(1)}–${top.toFixed(1)}.`, 'muted'));
+    for(const y of [25,165]){const guide=document.createElementNS(ns,'line');guide.setAttribute('x1','52');guide.setAttribute('x2','578');guide.setAttribute('y1',String(y));guide.setAttribute('y2',String(y));guide.setAttribute('stroke','currentColor');guide.setAttribute('opacity','.15');svg.append(guide);}
+    const line = document.createElementNS(ns,'polyline'); line.setAttribute('points',coords.map(p=>p.join(',')).join(' ')); line.setAttribute('fill','none'); line.setAttribute('stroke','currentColor'); line.setAttribute('stroke-width','3'); svg.append(line);
+    coords.forEach(([x,y],i) => { const dot = document.createElementNS(ns,'circle'); dot.setAttribute('cx',x); dot.setAttribute('cy',y); dot.setAttribute('r','4'); dot.setAttribute('fill','currentColor'); const tip = document.createElementNS(ns,'title'); tip.textContent=`${points[i].date}: ${points[i].value.toFixed(1)}`; dot.append(tip); svg.append(dot); });
+    container.append(svg, element('p', `${points[0].date} to ${points.at(-1).date} · ${points.length} entries · each point is a logged set`, 'muted'));
   }
   let comparisonGeneration = 0;
   async function compareStrength() {
@@ -274,19 +286,26 @@
         const filtered = sets.filter(set=>`${set.unit}|${set.load_type}` === select.value).reverse().slice(-30);
         charts.replaceChildren();
         for (const metric of ['load','reps']) {
-          charts.append(element('h3', metric === 'load' ? `Load (${select.value.split('|')[0] || ''})` : 'Reps'));
-          const chart = element('div',undefined,'line-chart'); charts.append(chart);
+          const section=metric==='reps'?element('details',undefined,'secondary-trend'):element('section',undefined,'primary-trend');
+          section.append(element(metric==='reps'?'summary':'h3', metric === 'load' ? `Load (${select.value.split('|')[0] || ''})` : 'Show rep trend'));
+          const chart = element('div',undefined,'line-chart'); section.append(chart); charts.append(section);
           lineChart(chart, filtered.filter(set=>set[metric] !== null).map(set=>({date:set.activity_date,value:Number(set[metric])})),`${metric} for ${exercise}`);
         }
+        const records=element('details',undefined,'secondary-trend');records.append(element('summary','Show recorded sets'));charts.append(records);
         const table = element('table',undefined,'record-table'); const caption = element('caption','Latest 30 sets in the selected convention. Unknown loads are omitted from the load plot.'); table.append(caption);
         const head = element('tr'); for (const value of ['Date','Reps','Load']) head.append(element('th',value)); table.append(head);
-        for (const set of [...filtered].reverse()) { const row = element('tr'); for (const value of [set.activity_date,set.reps,set.load ?? 'Unknown']) row.append(element('td',String(value))); table.append(row); } charts.append(table);
+        for (const set of [...filtered].reverse()) { const row = element('tr'); for (const value of [set.activity_date,set.reps,set.load ?? 'Unknown']) row.append(element('td',String(value))); table.append(row); } records.append(table);
       };
       select.addEventListener('change',render); render();
     } catch (error) { container.textContent = error.message; }
   }
 
   async function init() {
+    const journalRoute=()=>['daily','workouts','foods','photos'].includes(location.hash.slice(1));
+    if(!journalRoute())await new Promise(resolve=>{
+      const activate=()=>{if(journalRoute()){window.removeEventListener('hashchange',activate);resolve();}};
+      window.addEventListener('hashchange',activate);
+    });
     const response = await fetch('/journal.html'); if (!response.ok) throw new Error('Could not load the journal screens.');
     const template = document.createElement('template'); template.innerHTML = await response.text(); $('.page').append(template.content);
     for (const input of document.querySelectorAll('#journal-date, #start-workout-form input[type=date], #food-log-form input[type=date], #photo-form input[type=date]')) input.value = today();
@@ -301,7 +320,7 @@
         const data = fields(target); data.activity_date = kind === 'sleep' ? data.end.slice(0,10) : $('#journal-date').value;
         numeric(data, {water:['ml'], sleep:['quality'], checkin:['bloating','mood','energy'],steps:['count'],food:['kcal']}[kind]);
         if (kind === 'food') data.nutrition = window.readNutritionFields?.(target);
-        await save(kind,data);
+        return save(kind,data);
       }, () => { if (kind === 'checkin') { target.reset(); target.elements.time.value = timeNow(); } if (kind === 'food') target.reset(); }); });
     }
     for (const button of document.querySelectorAll('[data-water]')) button.addEventListener('click', () => { const target = $('#water-form'); target.elements.ml.value = button.dataset.water; if ($('#journal-date').value === today()) target.elements.time.value = timeNow(); target.requestSubmit(); });
@@ -336,7 +355,7 @@
     window.addEventListener('pagehide', () => { if(photoUntil) navigator.sendBeacon('/api/photos/lock',new Blob(['{}'],{type:'application/json'})); });
     document.addEventListener('visibilitychange', () => { if(document.hidden && photoUntil) lockPhotos().catch(()=>{}); });
     setInterval(async () => { if(photoUntil) { try { if(!(await readFeature('/api/photos/status')).until) hidePhotos(); } catch { hidePhotos(); } } },10000);
-    const comparison=element('section'); comparison.id='strength-comparison'; $('#view-progress .card').append(comparison);
+    const comparison=element('section'); comparison.id='strength-comparison'; $('#progress-list').previousElementSibling.before(comparison);
     progressExercise.addEventListener('change',compareStrength);
     // Keep the existing metric selection and data source; replace decorative bars with a labelled line.
     const originalBodyTrend=renderBodyTrend;
@@ -347,12 +366,17 @@
     $('#water-reminder').addEventListener('change', () => { clearInterval(reminder); banner.hidden=true; const minutes=Number($('#water-reminder').value); if(minutes) reminder=setInterval(()=>banner.hidden=false,minutes*60000); });
     async function route() {
       if(location.hash!=='#photos' && photoUntil) await lockPhotos();
-      showRoute(); await refresh();
+      if(['daily','workouts','foods'].includes(location.hash.slice(1)))await refresh();
       if(location.hash==='#progress') await compareStrength();
     }
     window.addEventListener('hashchange',()=>route().catch(showError));
-    window.addEventListener('records-changed',()=>{refresh().catch(showError); if(location.hash==='#progress') compareStrength();});
+    window.addEventListener('record-changed',event=>{
+      if(event.detail?.type==='set' && location.hash==='#workouts')renderSession().catch(showError);
+      if(event.detail?.type==='set' && location.hash==='#daily')renderDaily().catch(showError);
+    });
+    window.addEventListener('records-changed',()=>{FitnessData.invalidate(['/api/journal']);if(['daily','workouts','foods'].includes(location.hash.slice(1)))refresh().catch(showError);});
     if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+    showRoute(); // The Journal screens were appended after the initial router pass.
     window.dispatchEvent(new Event('journal-ready'));
     await route();
   }

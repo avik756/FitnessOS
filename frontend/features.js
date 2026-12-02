@@ -6,10 +6,13 @@ bodyForm.elements.activity_date.value = localToday;
 calorieForm.elements.activity_date.value = localToday;
 
 async function readFeature(path) {
-  const response = await apiFetch(path, { cache: "no-store" });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Could not load records.");
-  return result;
+  await window.fitnessAccountReady;
+  return FitnessData.get(path, async()=>{
+    const response = await apiFetch(path, { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not load records.");
+    return result;
+  });
 }
 
 function featureStatus(selector, message, kind = "") {
@@ -26,7 +29,11 @@ async function saveFeature(formNode, path, payload, statusSelector, afterSave) {
     await window.FitnessDrafts?.capture(formNode);
     await postBackup(path, payload);
     await window.FitnessDrafts?.saved(formNode);
-    window.dispatchEvent(new Event("records-changed"));
+    const type=path.split('/')[2];
+    const affected=type==='body'?['/api/body','/api/body/stats']:type==='calories'?['/api/calories']:type==='profile'?['/api/profile','/api/body/stats']:type==='make'?['/api/make']:[];
+    FitnessData.invalidate(affected);
+    if(['body','calories'].includes(type))FitnessData.invalidateWhere(key=>key.startsWith('/api/calendar?')||key.startsWith('/api/day?date='));
+    window.dispatchEvent(new CustomEvent('record-changed',{detail:{type:path.split('/').pop(),activityDate:payload.activity_date}}));
   } catch (error) {
     featureStatus(statusSelector, `${error.message} Your entries are still here.`, "error");
     button.disabled = false;
@@ -156,20 +163,84 @@ profileForm.addEventListener("submit", async (event) => {
   await saveFeature(profileForm, "/api/profile", values, "#profile-status", loadBody);
 });
 
+let calorieHistoryExpanded = false;
+let calorieHistoryRows = [];
+function renderCalorieHistory() {
+  const list = document.querySelector('#calorie-list');
+  list.replaceChildren();
+  const query = document.querySelector('#meal-search').value.trim().toLowerCase();
+  const matching = calorieHistoryRows.filter(row => !query || row.label.toLowerCase().includes(query) || row.activity_date.includes(query));
+  const byDay = new Map();
+  for (const row of matching) {
+    if (!byDay.has(row.activity_date)) byDay.set(row.activity_date, []);
+    byDay.get(row.activity_date).push(row);
+  }
+  const visible = calorieHistoryExpanded || query ? [...byDay] : [...byDay].slice(0, 3);
+  if (!matching.length) {
+    const empty = document.createElement('li');
+    empty.className = 'meal-empty';
+    empty.textContent = query ? 'No meals match that search.' : 'Nothing logged yet.';
+    list.append(empty);
+  }
+  for (const [date, meals] of visible) {
+    const item = document.createElement('li');
+    item.className = 'meal-day';
+    const details = document.createElement('details');
+    details.open = !!query || date === byDay.keys().next().value;
+    const title = document.createElement('summary');
+    const dayName = new Date(date + 'T12:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+    const total = meals.reduce((sum,row) => sum + Number(row.kcal),0);
+    title.innerHTML = '<span class="meal-day-name"></span><span class="meal-day-count"></span><strong class="meal-day-total"></strong>';
+    title.querySelector('.meal-day-name').textContent = dayName;
+    title.querySelector('.meal-day-count').textContent = `${meals.length} ${meals.length === 1 ? 'meal' : 'meals'}`;
+    title.querySelector('.meal-day-total').textContent = `${total} kcal`;
+    details.append(title);
+    for (const row of meals) {
+      const meal = document.createElement('div');
+      meal.className = 'meal-row';
+      const name = document.createElement('strong');
+      name.textContent = row.label;
+      const meta = document.createElement('span');
+      meta.textContent = `${row.meal_time || 'Any time'} · ${row.kcal} kcal`;
+      let data = row.nutrition;
+      if (typeof data === 'string') { try { data = JSON.parse(data); } catch { data = null; } }
+      const known = ['protein','carbs','fat'].filter(key => data?.[key] != null);
+      const nutrients = document.createElement('small');
+      nutrients.textContent = known.length ? known.map(key => `${key === 'carbs' ? 'Carbs' : key[0].toUpperCase()+key.slice(1)} ${data[key]} g`).join(' · ') : 'Macros not logged';
+      meal.append(name, meta, nutrients);
+      details.append(meal);
+    }
+    item.append(details);
+    list.append(item);
+  }
+  if (!query && byDay.size > 3) {
+    const more = document.createElement('li');
+    more.className = 'meal-more';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary-button';
+    button.textContent = calorieHistoryExpanded ? 'Show recent days' : `See ${byDay.size - 3} earlier days`;
+    button.onclick = () => { calorieHistoryExpanded = !calorieHistoryExpanded; renderCalorieHistory(); };
+    more.append(button);
+    list.append(more);
+  }
+}
+const mealSearch = document.createElement('input');
+mealSearch.id = 'meal-search';
+mealSearch.type = 'search';
+mealSearch.placeholder = 'Find a meal or date';
+mealSearch.setAttribute('aria-label','Find a meal or date');
+mealSearch.addEventListener('input',renderCalorieHistory);
+document.querySelector('#calorie-list').before(mealSearch);
 async function loadCalories() {
   try {
     const rows = await readFeature("/api/calories");
-    const grouped = new Map();
-    for (const row of rows) grouped.set(row.activity_date, (grouped.get(row.activity_date) || 0) + row.kcal);
     document.querySelector("#calorie-summary").textContent = rows.length
-      ? `${rows.length} ${rows.length === 1 ? "entry" : "entries"}. Totals reflect logged foods only; missing entries are not zero-calorie days.`
+      ? `${rows.length} meals recorded. These totals include only what you logged.`
       : "No calorie entries yet.";
-    const days = document.querySelector("#calorie-days");
-    days.replaceChildren();
-    for (const [day, total] of [...grouped].slice(0, 14)) days.append(card(day, `${total} kcal`));
-    const list = document.querySelector("#calorie-list");
-    list.replaceChildren();
-    for (const row of rows.slice(0, 30)) setTextRow(list, `${row.activity_date}${row.meal_time ? ` ${row.meal_time}` : ""} · ${row.label}`, `${row.kcal} kcal · ${window.describeNutrition?.(row.nutrition) || ""}`);
+    calorieHistoryRows = rows;
+    document.querySelector('#calorie-days').replaceChildren();
+    renderCalorieHistory();
   } catch (error) {
     document.querySelector("#calorie-summary").textContent = error.message;
   }
@@ -200,11 +271,14 @@ async function loadDay() {
   const title = document.querySelector("#day-title");
   const details = document.querySelector("#day-details");
   title.textContent = selectedDay;
-  details.textContent = "Loading day…";
+  let update=details.querySelector('.day-update');
+  if(!update){update=document.createElement('p');update.className='day-update muted';update.setAttribute('role','status');details.prepend(update);}
+  update.textContent=details.dataset.day&&details.dataset.day!==day?`Loading ${day}… Showing ${details.dataset.day} until it arrives.`:details.children.length>1?'Updating day…':'Loading day…';
   try {
     const data = await readFeature(`/api/day?date=${day}`);
     if(request!==dayRequest)return;
     details.replaceChildren();
+    details.dataset.day=day;
     const actions=document.createElement('div');actions.className='quick-links';
     for(const [label,action] of [['Log a set on this day',()=>{form.elements.activity_date.value=day;window.openSetEditor();}],['Add food on this day',()=>window.openFoodEditor(day)]]){const b=document.createElement('button');b.type='button';b.className='secondary-button';b.textContent=label;b.onclick=action;actions.append(b);}details.append(actions);
     for (const [heading, rows, describe] of [
@@ -236,7 +310,9 @@ async function loadDay() {
       details.append(section);
     }
   } catch (error) {
-    details.textContent = error.message;
+    if(request!==dayRequest)return;
+    update.textContent=`Could not update ${day}: ${error.message}${details.dataset.day&&details.dataset.day!==day?` Showing ${details.dataset.day} below.`:''}`;
+    const retry=document.createElement('button');retry.type='button';retry.className='text-button';retry.textContent='Retry';retry.onclick=loadDay;update.append(' ',retry);
   }
 }
 
@@ -248,11 +324,12 @@ async function loadCalendar() {
   document.querySelector("#calendar-month").textContent = calendarDate.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const grid = document.querySelector("#calendar-grid");
   const status = document.querySelector("#calendar-status");
-  grid.replaceChildren();
+  if(!grid.children.length)status.textContent='Loading calendar';
   status.textContent = "Loading calendar…";
   try {
     const counts = await readFeature(`/api/calendar?month=${month}`);
     if(request!==calendarRequest)return;
+    grid.replaceChildren();
     const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
     const length = new Date(year, monthIndex + 1, 0).getDate();
     if (!selectedDay.startsWith(month)) selectedDay = `${month}-01`;

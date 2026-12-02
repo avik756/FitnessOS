@@ -88,22 +88,58 @@
     for(const key of Object.keys(names))result[key]=calorieForm.elements[key].value===''?null:Number(calorieForm.elements[key].value);
     return result;
   };
-  const summary=document.createElement('section');summary.className='card stacked-card';summary.innerHTML='<label>Nutrition day<input id="nutrition-date" type="date"></label><div id="nutrient-totals"></div>';
-  document.querySelector('#view-calories').append(summary);summary.querySelector('input').value=localToday;
+  const summary=document.createElement('section');summary.className='card stacked-card nutrition-day';summary.innerHTML='<div class="nutrition-day-head"><h2>Daily nutrition</h2><label>Day<input id="nutrition-date" type="date"></label></div><div id="nutrient-totals"></div><div class="protein-goal"><label for="protein-goal-input">Daily protein goal <span class="muted">(g)</span></label><div class="protein-goal-controls"><input id="protein-goal-input" type="number" min="1" max="500" step="1" inputmode="numeric" placeholder="Set a goal"><button id="protein-goal-save" type="button" class="secondary-button">Save goal</button></div><p id="protein-suggestion" class="muted"></p><p id="protein-goal-status" class="muted" role="status"></p></div>';
+  document.querySelector('#calorie-list').closest('.card').before(summary);summary.querySelector('input').value=localToday;
+  const goalInput=summary.querySelector('#protein-goal-input');
+  function syncGoal(){goalInput.value=window.fitnessWorkspace?.state.protein_goal_g ?? '';totals().catch(()=>{});}
+  window.addEventListener('workspace-ready',syncGoal);
+  window.addEventListener('workspace-reset',syncGoal);
+  if(window.fitnessWorkspace)syncGoal();
+  summary.querySelector('#protein-goal-save').addEventListener('click',()=>{
+    const workspace=window.fitnessWorkspace;
+    const status=summary.querySelector('#protein-goal-status');
+    if(!workspace){status.textContent='Workspace is still loading. Try again in a moment.';return;}
+    if(goalInput.value && !goalInput.reportValidity())return;
+    workspace.state.protein_goal_g=goalInput.value?Number(goalInput.value):null;
+    workspace.persist();status.textContent='Goal updated. The workspace save indicator confirms when it is stored.';
+    totals().catch(()=>{});
+  });
+  readFeature('/api/body/stats').then(stats=>{
+    const weight=stats.latest_weight;
+    const kg=weight?.weight_unit==='lb'?weight.weight/2.20462:weight?.weight_unit==='kg'?weight.weight:null;
+    if(!kg || !Number.isFinite(kg)){
+      summary.querySelector('#protein-suggestion').textContent='Log a body weight to see a weight-based athlete protein reference.';
+      return;
+    }
+    const low=Math.round(kg*1.2),high=Math.round(kg*2);
+    const hint=summary.querySelector('#protein-suggestion');
+    hint.replaceChildren(document.createTextNode(`Athlete reference for your latest logged weight: ${low}–${high} g/day. Choose a goal that fits you. `));
+    const link=document.createElement('a');link.href='https://ods.od.nih.gov/factsheets/ExerciseandAthleticPerformance-HealthProfessional/';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Source: NIH';hint.append(link);
+  }).catch(()=>{});
   async function totals(){
     const day=summary.querySelector('input').value;
     const rows=(await readFeature('/api/calories')).filter(row=>row.activity_date===day);
     if (summary.querySelector('input').value !== day) return;
     const container=document.querySelector('#nutrient-totals');container.replaceChildren();
-    const heading=document.createElement('h2');heading.textContent=`${rows.reduce((total,row)=>total+row.kcal,0)} kcal logged`;container.append(heading);
-    const secondary=document.createElement('details');secondary.innerHTML='<summary>More nutrients and coverage</summary>';container.append(secondary);
+    const heading=document.createElement('p');heading.className='nutrition-kcal';heading.textContent=`${rows.reduce((total,row)=>total+row.kcal,0)} kcal logged`;container.append(heading);
+    let protein=0,proteinKnown=0;
+    for(const row of rows){const data=typeof row.nutrition==='string'?JSON.parse(row.nutrition):row.nutrition;if(data?.protein!=null){protein+=Number(data.protein);proteinKnown++;}}
+    const goal=window.fitnessWorkspace?.state.protein_goal_g;
+    const progress=document.createElement('div');progress.className='protein-progress';
+    const label=document.createElement('p');label.textContent=proteinKnown?`${Number(protein.toFixed(1))} g protein logged${goal?` / ${goal} g goal`:''}${proteinKnown<rows.length?' · partial data':''}`:rows.length?'Protein not recorded for this day.':'No food logged for this day.';
+    progress.append(label);
+    if(goal && proteinKnown){const meter=document.createElement('progress');meter.max=goal;meter.value=Math.min(protein,goal);meter.setAttribute('aria-label','Logged protein toward daily goal');progress.append(meter);}
+    container.append(progress);
+    const secondary=document.createElement('details');secondary.innerHTML='<summary>Nutrient details and coverage</summary>';container.append(secondary);
     for(const [key,title] of Object.entries(names)){
       let total=0,known=0;
       for(const row of rows){const data=typeof row.nutrition==='string'?JSON.parse(row.nutrition):row.nutrition;if(data?.[key]!=null){total+=data[key];known++;}}
-      const line=document.createElement('p');line.textContent=`${title}: ${known?Number(total.toFixed(2)):'Unknown'}${known<rows.length?' · partial coverage':''} (${known}/${rows.length} entries)`;(['protein','carbs','fat'].includes(key)?container:secondary).append(line);
+      if(!rows.length)continue;
+      const line=document.createElement('p');line.textContent=`${title}: ${known?Number(total.toFixed(2)):'Unknown'}${known<rows.length?' · partial coverage':''} (${known}/${rows.length} entries)`;secondary.append(line);
     }
   }
   summary.querySelector('input').addEventListener('change',()=>totals().catch(error=>{document.querySelector('#nutrient-totals').textContent=error.message;}));
   window.addEventListener('hashchange',()=>{if(location.hash==='#calories') totals().catch(error=>{document.querySelector('#nutrient-totals').textContent=error.message;});});
   window.addEventListener('records-changed',()=>totals().catch(error=>{document.querySelector('#nutrient-totals').textContent=error.message;}));totals().catch(()=>{});
+  window.addEventListener('record-changed',event=>{if(['calories','food-log'].includes(event.detail?.type)&&location.hash==='#calories')totals().catch(()=>{});});
 })();

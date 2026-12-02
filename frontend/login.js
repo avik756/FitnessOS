@@ -4,6 +4,15 @@ const authIntro = document.querySelector("#auth-intro");
 const authButton = document.querySelector("#auth-button");
 const authStatus = document.querySelector("#auth-status");
 const passwordField = document.querySelector("#auth-password");
+const storyLines = [
+  ["Back for another round?", "Your next entry is a few taps away."],
+  ["Good to see you again.", "Got a set to log? I'm all ears."],
+  ["Let's make a little progress.", "No perfect day required. Just yours."],
+  ["What happened today?", "A set, a meal, a thought. Pick one and start."],
+];
+const story = storyLines[Math.floor(Math.random() * storyLines.length)];
+document.querySelector('#auth-story-title').textContent = story[0];
+document.querySelector('#auth-story-copy').textContent = story[1];
 let setupRequired = false;
 
 async function showAuthForm() {
@@ -19,7 +28,7 @@ async function showAuthForm() {
     authTitle.textContent = setupRequired ? "Create your local account" : "Sign in";
     authIntro.textContent = setupRequired
       ? "Choose a name and password to protect access to this app on this computer."
-      : "Welcome back. Your records are ready when you are.";
+      : "A good day to show up, even for one set.";
     authButton.textContent = setupRequired ? "Create account" : "Sign in";
     passwordField.autocomplete = setupRequired ? "new-password" : "current-password";
     passwordField.minLength = setupRequired ? 8 : 1;

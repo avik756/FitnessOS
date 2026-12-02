@@ -2,16 +2,65 @@
 (() => {
   const nav = document.querySelector('.side-nav[aria-label="Main navigation"]');
   const trail = document.querySelector('#location-trail');
-  const labels = {home:'Overview',log:'Log a set',history:'History',body:'Body',calories:'Nutrition',make:'Make',daily:'Daily journal',workouts:'Workout sessions',foods:'Food library',photos:'Photos',exercises:'Exercises',progress:'Progress',backup:'Backup',settings:'Settings',reminders:'Reminders',more:'More'};
+  const labels = {home:'Overview',log:'Log a set',history:'History',body:'Body',calories:'Nutrition',make:'Routines',daily:'Daily journal',workouts:'Workout sessions',foods:'Food library',photos:'Photos',exercises:'Exercises',progress:'Progress',backup:'Backup',settings:'Settings',reminders:'Reminders',more:'More'};
   const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
   const navKey = 'fitnessos-navigation-order';
   const order = read(navKey, []);
-  for (const key of order) { const link = [...nav.querySelectorAll('[data-nav]')].find(a => a.dataset.nav === key); if (link) nav.append(link); }
+  const defaultOrder=['home','log','history','body','calories','make','daily','workouts','foods','photos','exercises','progress','reminders','settings','backup'];
+  const groupedOrder=['home','log','workouts','exercises','progress','make','history','calories','foods','body','daily','photos','reminders','settings','backup'];
+  const sameDefault=value=>Array.isArray(value)&&value.length===defaultOrder.length&&value.every((key,index)=>key===defaultOrder[index]);
+  for (const key of order.length&&!sameDefault(order)?order:groupedOrder) { const link = [...nav.querySelectorAll('[data-nav]')].find(a => a.dataset.nav === key); if (link) nav.append(link); }
   const controls = document.createElement('div'); controls.className = 'nav-order-controls';
   const toggle = document.createElement('button'); toggle.type = 'button'; toggle.textContent = 'Arrange navigation'; toggle.className = 'text-button';
-  toggle.addEventListener('click', () => { nav.classList.toggle('arranging'); toggle.textContent = nav.classList.contains('arranging') ? 'Done arranging' : 'Arrange navigation'; });
-  nav.after(controls); controls.append(toggle);
+  toggle.addEventListener('click', () => {
+    const arranging=nav.classList.toggle('arranging');
+    if(arranging) flattenGroups(); else refreshGroups();
+    toggle.textContent=arranging?'Done arranging':'Arrange navigation';controls.hidden=!arranging;
+  });
+  nav.after(controls); controls.append(toggle); controls.hidden=true;
+  nav.querySelector('[data-nav=make]').textContent='Routines';
+  const groupFor={home:'Your space',log:'Training',history:'Training',make:'Training',workouts:'Training',exercises:'Training',progress:'Training',body:'Health',calories:'Nutrition',foods:'Nutrition',daily:'Personal',photos:'Personal',reminders:'Personal',settings:'Settings',backup:'Settings'};
+  const collapsedKey='fitnessos-sidebar-collapsed';
+  const savedGroups=read(collapsedKey,{});
+  const collapsed=savedGroups&&typeof savedGroups==='object'&&!Array.isArray(savedGroups)?savedGroups:{};
+  function flattenGroups(){
+    for(const section of [...nav.querySelectorAll('.nav-group')]){
+      section.before(...section.querySelectorAll('.nav-item'));
+      section.remove();
+    }
+  }
+  function refreshGroups(){
+    flattenGroups();
+    if(nav.classList.contains('arranging'))return;
+    let previous='',content,number=0;
+    const activeGroup=groupFor[nav.querySelector('.nav-item a[aria-current=page]')?.dataset.nav];
+    for(const row of [...nav.querySelectorAll(':scope > .nav-item')]){
+      const group=groupFor[row.querySelector('[data-nav]').dataset.nav]||'More';
+      if(group!==previous){
+        const section=document.createElement('div');section.className='nav-group';section.dataset.group=group;
+        const heading=document.createElement('button');heading.type='button';heading.className='nav-group-toggle';heading.textContent=group;
+        const panel=document.createElement('div');panel.className='nav-group-panel';panel.id=`nav-group-${number++}`;
+        content=document.createElement('div');content.className='nav-group-content';panel.append(content);
+        heading.setAttribute('aria-controls',panel.id);
+        const setOpen=open=>{section.classList.toggle('is-collapsed',!open);heading.setAttribute('aria-expanded',String(open));panel.inert=!open;};
+        setOpen(group===activeGroup||!collapsed[group]);
+        heading.onclick=()=>{
+          const open=heading.getAttribute('aria-expanded')!=='true';
+          for(const sibling of nav.querySelectorAll('.nav-group')){
+            if(sibling.dataset.group!==group)continue;
+            sibling.classList.toggle('is-collapsed',!open);
+            sibling.querySelector('.nav-group-toggle').setAttribute('aria-expanded',String(open));
+            sibling.querySelector('.nav-group-panel').inert=!open;
+          }
+          collapsed[group]=!open;write(collapsedKey,collapsed);
+        };
+        row.before(section);section.append(heading,panel);
+        previous=group;
+      }
+      content.append(row);
+    }
+  }
   for (const link of [...nav.querySelectorAll('[data-nav]')]) {
     const row = document.createElement('div'); row.className = 'nav-item'; link.before(row); row.append(link);
     for (const [direction, symbol] of [[-1,'↑'],[1,'↓']]) {
@@ -20,53 +69,71 @@
       button.onclick = () => {
         const sibling = direction < 0 ? row.previousElementSibling : row.nextElementSibling;
         if (!sibling?.classList.contains('nav-item')) return;
-        if (direction < 0) sibling.before(row); else sibling.after(row);
+        if (direction < 0) sibling.before(row); else sibling.after(row);refreshGroups();
         const order=[...nav.querySelectorAll('[data-nav]')].map(a => a.dataset.nav);write(navKey,order);
         if(window.fitnessWorkspace){window.fitnessWorkspace.state.navigation=order;window.fitnessWorkspace.persist();}
       }; row.append(button);
     }
   }
+  refreshGroups();
+  function revealActiveGroup(){
+    const section=nav.querySelector('.nav-item a[aria-current=page]')?.closest('.nav-group');
+    if(!section?.classList.contains('is-collapsed'))return;
+    section.classList.remove('is-collapsed');section.querySelector('.nav-group-toggle').setAttribute('aria-expanded','true');section.querySelector('.nav-group-panel').inert=false;
+  }
+  window.addEventListener('hashchange',revealActiveGroup);
   function breadcrumbs() {
     const raw = decodeURIComponent(location.hash.slice(1) || 'home');
     const page = raw.startsWith('page/') ? window.fitnessPages?.find(p => p.id === raw.slice(5)) : null;
-    const nodes = [{label:'My workspace',href:'#home'}];
+    const account=document.querySelector('#account-name')?.textContent.trim()||'you';
+    const inPages=Boolean(page)||raw==='page';
+    const nodes = [{label:inPages?`${account === 'you'?'Your':account+"'s"} Pages`:'My workspace',href:inPages?'#page':'#home'}];
     if (page) {
       const ancestors = [], seen = new Set(); let current = page;
       while (current && !seen.has(current.id)) { seen.add(current.id); ancestors.unshift(current); current = window.fitnessPages?.find(p => p.id === current.parent); }
       for (const item of ancestors) nodes.push({label:`${item.emoji || ''} ${item.title}`,href:`#page/${encodeURIComponent(item.id)}`});
-    } else if (raw !== 'home') nodes.push({label:labels[raw] || (raw.startsWith('coming/') ? 'Coming soon' : 'Overview'),href:location.hash});
+    } else if (raw !== 'home' && raw !== 'page') nodes.push({label:labels[raw] || (raw.startsWith('coming/') ? 'Coming soon' : 'Overview'),href:location.hash});
     trail.replaceChildren();
     for (const [index,item] of nodes.entries()) { if (index) { const sep = document.createElement('span'); sep.textContent = '/'; sep.setAttribute('aria-hidden','true'); trail.append(sep); } const anchor = document.createElement('a'); anchor.href=item.href; anchor.textContent=item.label; if (index === nodes.length-1) anchor.setAttribute('aria-current','page'); trail.append(anchor); }
   }
-  window.addEventListener('hashchange',breadcrumbs); window.addEventListener('workspace-ready',()=>setTimeout(breadcrumbs,0));window.addEventListener('fitness-pages-changed',breadcrumbs); breadcrumbs();
+  window.addEventListener('hashchange',breadcrumbs); window.addEventListener('workspace-ready',()=>setTimeout(breadcrumbs,0));window.addEventListener('fitness-pages-changed',breadcrumbs);window.addEventListener('fitness-account-ready',breadcrumbs); breadcrumbs();
 
   const settings = document.createElement('section'); settings.id='view-settings'; settings.className='view'; settings.dataset.view='settings'; settings.hidden=true;
-  settings.innerHTML='<div class="page-heading"><span class="eyebrow">Preferences</span><h1>Settings</h1></div><div class="settings-grid"><section class="card"><h2>Appearance</h2><label>Theme<select id="settings-theme"><option value="dark">Dark</option><option value="light">Light</option></select></label><label>Page type<select id="settings-font"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option></select></label><label>Density<select id="settings-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label></section><section class="card"><h2>Workspace</h2><p class="muted">Change the order of your tools in the sidebar with Arrange navigation. Your pages have their own Edit page and Move selected controls.</p><button id="settings-arrange" class="secondary-button" type="button">Arrange navigation</button></section><section class="card"><h2>Reminders</h2><p class="muted">Set personal reminder times and messages. While this local app is open, it can alert you and use vibration on supported devices.</p><a class="secondary-button" href="#reminders">Manage reminders</a></section><section class="card"><h2>Your data</h2><p class="muted">Review export and restore before relying on these records as your only copy.</p><a class="secondary-button" href="#backup">Open backup</a></section></div><p id="settings-status" class="status" role="status"></p>';
+  settings.innerHTML='<div class="page-heading"><span class="eyebrow">Preferences</span><h1>Settings</h1></div><div class="settings-grid"><section class="card"><h2>Appearance</h2><label>Theme<select id="settings-theme"><option value="dark">Dark</option><option value="light">Light</option></select></label><label>Title and numbers<select id="settings-font"><option value="serif">Serif titles</option><option value="sans">Sans titles</option><option value="mono">Mono numbers</option></select></label><label>Density<select id="settings-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label></section><section class="card"><h2>Workspace</h2><p class="muted">Change the order of your tools in the sidebar with Arrange navigation. Your pages have their own Edit page and Move selected controls.</p><button id="settings-arrange" class="secondary-button" type="button">Arrange navigation</button></section><section class="card"><h2>Reminders</h2><p class="muted">Set personal reminder times and messages. While this local app is open, it can alert you and use vibration on supported devices.</p><a class="secondary-button" href="#reminders">Manage reminders</a></section><section class="card"><h2>Your data</h2><p class="muted">Review export and restore before relying on these records as your only copy.</p><a class="secondary-button" href="#backup">Open backup</a></section></div><p id="settings-status" class="status" role="status"></p>';
   document.querySelector('main.page').append(settings);
+  const vibeLabel=document.createElement('label');vibeLabel.textContent='Accent and mood';
+  const fontSelect=settings.querySelector('#settings-font');
+  fontSelect.replaceChildren(...[['serif','Classic serif'],['sans','Clean sans'],['book','Book serif'],['humanist','Humanist'],['rounded','Rounded'],['editorial','Editorial'],['mono','Mono numbers']].map(([value,label])=>new Option(label,value)));
+  const preview=document.createElement('section');preview.className='card settings-preview';preview.id='settings-preview';
+  preview.innerHTML='<span class="eyebrow">Live preview</span><h2>Make the space yours.</h2><p>A good plan starts with one honest entry.</p><div class="preview-row"><span class="preview-number">07</span><div><strong>Sets this week</strong><small>Keep showing up.</small></div></div><button type="button" class="primary-button">Sample button</button>';
+  settings.querySelector('.settings-grid').prepend(preview);
+  const vibeSelect=document.createElement('select');vibeSelect.id='settings-vibe';
+  for(const [value,label] of [['classic','Classic · monochrome'],['ember','Ember · warm'],['electric','Electric · cool'],['fierce','Fierce · bold wallpaper']])vibeSelect.add(new Option(label,value));
+  vibeLabel.append(vibeSelect);settings.querySelector('#settings-theme').closest('label').after(vibeLabel);
   const appearance = read('fitnessos-appearance', {});
   settings.querySelector('#settings-theme').value = document.documentElement.dataset.theme;
   settings.querySelector('#settings-font').value = document.documentElement.dataset.font;
   settings.querySelector('#settings-density').value = appearance.density || 'comfortable';
+  vibeSelect.value=appearance.vibe||'classic';
   for (const field of settings.querySelectorAll('select')) field.onchange = () => {
-    const values = {theme:settings.querySelector('#settings-theme').value,font:settings.querySelector('#settings-font').value,density:settings.querySelector('#settings-density').value};
+    const values = {theme:settings.querySelector('#settings-theme').value,font:settings.querySelector('#settings-font').value,density:settings.querySelector('#settings-density').value,vibe:vibeSelect.value};
     write('fitnessos-appearance',values); Object.assign(document.documentElement.dataset,values);
-    const workspaceControl = document.querySelector(field.id === 'settings-theme' ? '#workspace-theme' : '#workspace-font');
-    if (workspaceControl && field.id !== 'settings-density') { workspaceControl.value=field.value; workspaceControl.dispatchEvent(new Event('change')); }
-    if(window.fitnessWorkspace){window.fitnessWorkspace.state.density=values.density;window.fitnessWorkspace.persist();}
-    settings.querySelector('#settings-status').textContent='Check the workspace save status above.';
+    if(window.fitnessWorkspace){Object.assign(window.fitnessWorkspace.state,values);window.fitnessWorkspace.persist();}
+    settings.querySelector('#settings-status').textContent='Preview applied. Your workspace saves automatically.';
   };
-  settings.querySelector('#settings-arrange').onclick=()=>{location.hash='#home';toggle.click();toggle.focus();};
+  settings.querySelector('#settings-arrange').onclick=()=>{location.hash='#home';toggle.click();controls.hidden=false;toggle.focus();};
   function showSettings(){if(location.hash === '#settings') { settings.hidden=false; document.querySelectorAll('[data-view]:not(#view-settings)').forEach(view=>view.hidden=true); }}
   window.addEventListener('hashchange',showSettings);showSettings();
 
   function syncPreferences(){
     const workspace=window.fitnessWorkspace;if(!workspace)return;
     const {state,persist}=workspace;let migrated=false;
-    if(!state.navigation){state.navigation=[...nav.querySelectorAll('[data-nav]')].map(a=>a.dataset.nav);migrated=true;}
+    if(!state.navigation||sameDefault(state.navigation)){state.navigation=[...nav.querySelectorAll('[data-nav]')].map(a=>a.dataset.nav);migrated=true;}
     if(!state.density){state.density=read('fitnessos-appearance',{}).density||'comfortable';migrated=true;}
     for(const key of state.navigation){const row=[...nav.querySelectorAll('.nav-item')].find(n=>n.querySelector('[data-nav]').dataset.nav===key);if(row)nav.append(row);}
-    for(const key of ['theme','font','density']){const value=state[key]||document.documentElement.dataset[key];document.documentElement.dataset[key]=value;settings.querySelector(`#settings-${key}`).value=value;}
-    write('fitnessos-appearance',{theme:state.theme,font:state.font,density:state.density});
+    refreshGroups();
+    for(const key of ['theme','font','density','vibe']){const value=state[key]||document.documentElement.dataset[key];document.documentElement.dataset[key]=value;settings.querySelector(`#settings-${key}`).value=value;}
+    write('fitnessos-appearance',{theme:state.theme,font:state.font,density:state.density,vibe:state.vibe||'classic'});
     if(migrated)persist();
   }
   window.addEventListener('workspace-ready',syncPreferences);window.addEventListener('workspace-reset',syncPreferences);

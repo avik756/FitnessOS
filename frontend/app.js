@@ -31,12 +31,22 @@ form.elements.activity_date.value = [
 ].join("-");
 
 async function apiFetch(path, options = {}) {
+  const started = performance.now();
   const response = await fetch(path, options);
+  window.FitnessMetrics?.mark(`${options.method || 'GET'} ${path.split('?')[0]}`, started, {status:response.status, server:response.headers.get('Server-Timing') || ''});
   if (response.status === 401) {
+    window.FitnessData?.clear();
     window.location.replace("/login");
     throw new Error("Your session ended. Sign in again.");
   }
   return response;
+}
+async function readCached(path, {fresh=false, maxAge=30000}={}) {
+  return FitnessData.get(path, async()=>{
+    const response=await apiFetch(path,{cache:'no-store'});
+    if(!response.ok)throw new Error('Records could not be loaded.');
+    return response.json();
+  },{fresh,maxAge});
 }
 
 function showSaveStatus(message, kind = "") {
@@ -79,7 +89,7 @@ function fillFromSavedSet(set) {
   fillValues(set);
   selectedRecentSet = null;
   copyRecentValuesButton.hidden = true;
-  showSaveStatus("Values copied into the form. Review them, then save when ready.");
+  showSaveStatus("Copied. Review and save when ready.");
   window.location.hash = "#log";
   requestAnimationFrame(() => form.elements.reps.focus());
 }
@@ -96,12 +106,13 @@ function selectExerciseForLog(name) {
   selectedRecentSet = recent ?? null;
   copyRecentValuesButton.hidden = !recent;
   window.dispatchEvent(new Event("set-exercise-selected"));
-  showSaveStatus(`${name} selected. Review or enter reps and load, then save.`);
+  showSaveStatus("");
   window.location.hash = "#log";
   requestAnimationFrame(() => form.elements.reps.focus());
 }
 
 function showRoute() {
+  const started=performance.now();
   const raw = window.location.hash.slice(1) || "home";
   const route = raw.startsWith("coming/") ? "coming" : raw.startsWith("page/") ? "page" : raw;
   const known = ["home", "log", "history", "body", "calories", "make", "exercises", "progress", "backup", "more", "coming", "page", "daily", "workouts", "foods", "photos", "settings", "reminders"];
@@ -117,8 +128,14 @@ function showRoute() {
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  window.scrollTo(0, 0);
+  const previous=showRoute.previous;
+  if(previous && previous!==raw)showRoute.positions.set(previous,window.scrollY);
+  showRoute.previous=raw;
+  requestAnimationFrame(()=>window.scrollTo(0,showRoute.positions.get(raw)||0));
+  window.dispatchEvent(new CustomEvent('view-activated',{detail:{route:selected}}));
+  window.FitnessMetrics?.mark('route visible',started);
 }
+showRoute.positions=new Map();
 window.addEventListener("hashchange", showRoute);
 showRoute();
 
@@ -166,11 +183,18 @@ quickDialog.addEventListener("click", (event) => {
   if (event.target === quickDialog) quickDialog.close();
 });
 document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if(quickDialog.open)quickDialog.close();
+    window.openSetEditor?.();
+    return;
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
     if (quickDialog.open) quickDialog.close(); else openQuickAdd();
   }
 });
+document.querySelector('[data-log-set]')?.addEventListener('click',()=>window.openSetEditor?.());
 
 async function loadAccount() {
   try {
@@ -181,27 +205,59 @@ async function loadAccount() {
       return;
     }
     document.querySelector("#account-name").textContent = status.name;
+    window.dispatchEvent(new Event('fitness-account-ready'));
+    window.FitnessData.activate(status.draft_scope);
     await window.FitnessDrafts?.activate(status.draft_scope);
   } catch {
     document.querySelector("#account-name").textContent = "you";
+    window.FitnessData?.clear();
     await window.FitnessDrafts?.activate(null);
   }
 }
 
 async function loadOverview() {
+  const hour=new Date().getHours();
+  const firstName=(document.querySelector('#account-name').textContent.trim().split(/\s+/)[0]||'friend');
+  const greetings=hour<11?[`Morning, ${firstName}. What's the move?`,`Up early, ${firstName}? Let's go.`]:hour<17?[`What's cooking, ${firstName}?`,`What are we working on, ${firstName}?`]:[`Still got a rep in you, ${firstName}?`,`Evening, ${firstName}. How'd we do?`];
+  document.querySelector('#home-greeting').textContent=greetings[Math.floor(Date.now()/86400000)%greetings.length];
+  const quotes=['A set counts even if it was not pretty.','The best workout is the one you actually log.','Start small. Surprise yourself later.','One honest entry beats a perfect plan.','You can always add one more good day.'];
+  document.querySelector('#home-quote').textContent=quotes[Math.floor(Date.now()/86400000)%quotes.length];
   const status = document.querySelector("#overview-status");
   status.textContent = "Loading your records…";
   try {
-    const response = await apiFetch("/api/overview", { cache: "no-store" });
-    if (!response.ok) throw new Error("Overview could not be loaded.");
-    const overview = await response.json();
+    const overview = await readCached('/api/overview');
     document.querySelector("#total-sets").textContent = overview.set_count;
     document.querySelector("#active-days").textContent = overview.active_days;
+    const recorded=new Set(overview.activity_dates||[]);
+    const dayBefore=day=>new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7))-1,Number(day.slice(8))-1)).toISOString().slice(0,10);
+    let cursor=recorded.has(localToday)?localToday:dayBefore(localToday),streak=0;
+    while(recorded.has(cursor)){streak++;cursor=dayBefore(cursor);}
+    document.querySelector('#training-streak').textContent=Array.isArray(overview.activity_dates)?`${streak} ${streak===1?'day':'days'}`:'—';
+    document.querySelector('#streak-note').textContent=!Array.isArray(overview.activity_dates)?'Restart the local server to load streaks.':streak?'A saved set today or yesterday keeps this streak alive.':'Log a set today to start a streak.';
+    document.querySelectorAll('.skeleton-number').forEach(node=>node.classList.remove('skeleton-number'));
     const list = document.querySelector("#overview-list");
     list.replaceChildren();
-    for (const set of overview.recent_sets) setTextRow(list, set.exercise, `${set.activity_date} · ${describeSet(set)}`);
+    for (const set of overview.recent_sets){
+      const item=setTextRow(list,set.exercise,`${set.activity_date} · ${describeSet(set)}`);
+      const use=document.createElement('button');use.type='button';use.className='secondary-button overview-repeat';use.textContent='Use again';use.setAttribute('aria-label',`Use ${set.exercise} again`);
+      use.onclick=()=>{fillFromSavedSet(set);form.elements.activity_date.value=localToday;form.dispatchEvent(new Event('input',{bubbles:true}));};item.append(use);
+    }
     status.textContent = overview.recent_sets.length ? "Your three most recently saved sets." : "No sets yet. Log your first set to begin.";
+    if(location.hash==='#home'||!location.hash){
+      const today=localToday;
+      readCached(`/api/day?date=${encodeURIComponent(today)}`).then(data=>{
+        const count=data.sets?.length||0;
+        document.querySelector('#today-activity').textContent=count?`${count} set${count===1?'':'s'} recorded today. Choose a recent exercise to continue.`:'No sets recorded today. Your first set is one tap away.';
+      }).catch(()=>{});
+      readCached('/api/record-view?kind=workouts').then(data=>{
+        const active=data.rows?.find(row=>row.data?.status==='active');
+        const action=document.querySelector('#home-main-action');
+        if(active){action.href='#workouts';action.textContent='Continue workout';}
+        else{action.href='#log';action.textContent='Log a set';}
+      }).catch(()=>{});
+    }
   } catch {
+    document.querySelectorAll('.skeleton-number').forEach(node=>node.classList.remove('skeleton-number'));
     status.textContent = "Overview could not be loaded.";
   }
 }
@@ -209,9 +265,7 @@ async function loadOverview() {
 async function loadRecentExercises() {
   recentStatus.textContent = "Loading recent exercises…";
   try {
-    const response = await apiFetch("/api/recent-exercises", { cache: "no-store" });
-    if (!response.ok) throw new Error("Recent exercises could not be loaded.");
-    recentSets = await response.json();
+    recentSets = await readCached('/api/recent-exercises');
     recentList.replaceChildren();
     selectedRecentSet = null;
     copyRecentValuesButton.hidden = true;
@@ -247,7 +301,8 @@ async function loadRecentExercises() {
 
 function refillSelect(select, firstLabel, previous) {
   select.replaceChildren(new Option(firstLabel, ""));
-  for (const exercise of exercises) select.add(new Option(exercise.exercise, exercise.exercise));
+  const ranked = [...exercises].sort((a,b) => (Number(b.set_count)||0)-(Number(a.set_count)||0) || (b.last_date||'').localeCompare(a.last_date||'') || a.exercise.localeCompare(b.exercise));
+  for (const exercise of ranked) select.add(new Option(exercise.exercise, exercise.exercise));
   select.value = exercises.some((exercise) => exercise.exercise === previous) ? previous : "";
 }
 
@@ -307,8 +362,16 @@ function renderExercises() {
     shortcuts.append(button);
   }
   const search=(document.querySelector('#exercise-search')?.value||'').trim().toLowerCase();
-  for (const item of exercises.filter(item=>item.exercise.toLowerCase().includes(search))) {
+  const matches = [...exercises].sort((a,b)=>(Number(b.set_count)||0)-(Number(a.set_count)||0) || (b.last_date||'').localeCompare(a.last_date||'') || a.exercise.localeCompare(b.exercise)).filter(item=>item.exercise.toLowerCase().includes(search));
+  const expanded = allList.dataset.expanded === 'true';
+  for (const item of (search || expanded ? matches : matches.slice(0, 12))) {
     allList.append(exerciseCard(item.exercise, `${item.set_count} ${item.set_count === 1 ? "set" : "sets"}${item.last_date ? ` · last dated ${item.last_date}` : " · created exercise"}`, favoriteKey.has(item.exercise.toLowerCase())));
+  }
+  if (!search && matches.length > 12) {
+    const more=document.createElement('button');more.type='button';more.className='secondary-button exercise-more';
+    more.textContent=expanded?'Show fewer':`Show all ${matches.length} exercises`;
+    more.addEventListener('click',()=>{allList.dataset.expanded=String(!expanded);renderExercises();});
+    allList.append(more);
   }
   document.querySelector("#favorites-status").textContent = favorites.length ? "" : "No favorites yet. Add one from your logged exercises.";
   document.querySelector("#exercises-status").textContent = exercises.length ? `${exercises.length} ${exercises.length === 1 ? "exercise" : "exercises"} available.` : "No exercises logged yet.";
@@ -317,13 +380,7 @@ function renderExercises() {
 
 async function loadExercises() {
   try {
-    const [exerciseResponse, favoriteResponse] = await Promise.all([
-      apiFetch("/api/exercises", { cache: "no-store" }),
-      apiFetch("/api/favorites", { cache: "no-store" }),
-    ]);
-    if (!exerciseResponse.ok || !favoriteResponse.ok) throw new Error("Exercises could not be loaded.");
-    exercises = await exerciseResponse.json();
-    favorites = await favoriteResponse.json();
+    [exercises,favorites] = await Promise.all([readCached('/api/exercises'),readCached('/api/favorites')]);
     refillSelect(historyFilter, "All recent sets", historyFilter.value);
     refillSelect(progressExercise, "Select an exercise", progressExercise.value);
     renderExercises();
@@ -338,16 +395,15 @@ async function loadHistory() {
   try {
     const exercise = historyFilter.value;
     const path = exercise ? `/api/sets?exercise=${encodeURIComponent(exercise)}` : "/api/sets";
-    const response = await apiFetch(path, { cache: "no-store" });
-    if (!response.ok) throw new Error("History could not be loaded.");
-    const sets = await response.json();
+    const sets = await readCached(path);
     historyList.replaceChildren();
     for (const set of sets) {
       const item = setTextRow(historyList, set.exercise, `${set.activity_date} · ${describeSet(set)}`);
       const repeat = document.createElement("button");
       repeat.type = "button";
-      repeat.className = "text-button repeat-button";
+      repeat.className = "secondary-button repeat-button";
       repeat.textContent = "Use again";
+      repeat.setAttribute("aria-label", `Use ${set.exercise} again`);
       repeat.addEventListener("click", () => fillFromSavedSet(set));
       item.append(repeat);
     }
@@ -429,9 +485,17 @@ historyFilter.addEventListener("change", loadHistory);
 progressExercise.addEventListener("change", loadProgress);
 document.querySelector("#refresh-button").addEventListener("click", loadHistory);
 
+const pendingSets=document.createElement('ul');
+pendingSets.className='pending-sets compact-list';
+pendingSets.setAttribute('aria-label','Set save status');
+form.closest('.entry-card').append(pendingSets);
+let setInFlight=false;
+const pendingByRequest=new Map();
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (saveButton.disabled) return;
+  if (setInFlight) return;
+  setInFlight=true;
+  const started=performance.now();
   for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
   const keepValues = event.submitter?.dataset.keepValues === 'true';
   showSaveStatus("Saving…");
@@ -442,13 +506,27 @@ form.addEventListener("submit", async (event) => {
     unit: fields.get("unit"), load_type: fields.get("load_type"),
     session_id: window.workoutContext?.id ?? null, session_exercise: window.workoutContext?.position ?? null,
   };
-  const lockedFields = [...form.querySelectorAll('input,select,textarea,button[type="button"]')]
-    .map(field => [field, field.disabled]);
-  for (const [field] of lockedFields) field.disabled = true;
+  let pendingRow=null;
   try {
     let requestId;
     try { if (window.FitnessDrafts) requestId = await window.FitnessDrafts.prepare(form, set); }
     catch (error) { showSaveStatus(error.message, 'error'); return; }
+    pendingRow=requestId?pendingByRequest.get(requestId):null;
+    if(pendingRow){pendingRow.className='set-pending';pendingRow.querySelector('.set-state').textContent='Saving…';pendingRow.querySelector('button').hidden=true;}
+    else {
+      pendingRow=document.createElement('li');pendingRow.className='set-pending';
+      const pendingTitle=document.createElement('strong');pendingTitle.textContent=set.exercise;
+      const pendingDetail=document.createElement('span');pendingDetail.textContent=describeSet(set);
+      const pendingState=document.createElement('span');pendingState.className='set-state';pendingState.textContent='Saving…';
+      const pendingRetry=document.createElement('button');pendingRetry.type='button';pendingRetry.className='text-button';pendingRetry.textContent='Review and retry';pendingRetry.hidden=true;
+      pendingRetry.onclick=()=>{window.openSetEditor?.();window.FitnessDrafts?.reviewPending(form);form.elements.reps.focus();};
+      pendingRow.append(pendingTitle,pendingDetail,pendingState,pendingRetry);pendingSets.prepend(pendingRow);
+      if(requestId)pendingByRequest.set(requestId,pendingRow);
+    }
+    const pendingState=pendingRow.querySelector('.set-state'),pendingRetry=pendingRow.querySelector('button');
+    window.FitnessMetrics?.mark('set pending visible',started);
+    showSaveStatus('Saving set…');
+    const uncertain=message=>{pendingRow.className='set-failed';pendingState.textContent='Not confirmed';pendingRetry.hidden=false;showSaveStatus(message,'error');};
     let response;
     try {
       response = await apiFetch("/api/sets", {
@@ -457,37 +535,51 @@ form.addEventListener("submit", async (event) => {
         signal: window.AbortSignal?.timeout(15000),
       });
     } catch {
-      showSaveStatus("Could not confirm the save. Check history before retrying; your entries are still here.", "error");
+      uncertain("Could not confirm the save. Review and retry the same values with its request ID.");
       return;
     }
     let result;
     try {
       result = await response.json();
     } catch {
-      showSaveStatus("Could not read the save response. Check history before retrying; your entries are still here.", "error");
+      uncertain("Could not read the save response. Review and retry the same values.");
       return;
     }
     if (!response.ok) {
-      if (response.status === 400) await window.FitnessDrafts?.rejected(form);
+      if (response.status === 400) {await window.FitnessDrafts?.rejected(form);pendingByRequest.delete(requestId);}
+      pendingRow.className='set-failed';pendingState.textContent='Not saved';pendingRetry.hidden=response.status===400;
       showSaveStatus(`${result.error || "Save failed."} Your entries are still here.`, "error");
       return;
     }
     lastSavedSet = result;
+    const editedWhileSaving = ['activity_date','exercise','reps','load','unit','load_type'].some(name =>
+      String(form.elements.namedItem(name)?.value) !== String(set[name]));
+    pendingRow.className='set-confirmed';pendingState.textContent='Saved';pendingRow.dataset.recordId=result.id;
+    pendingByRequest.delete(requestId);
     await window.FitnessDrafts?.saved(form);
-    window.dispatchEvent(new Event("records-changed"));
+    FitnessData.mutate(['/api/sets'],rows=>[result,...rows.filter(row=>row.id!==result.id)].slice(0,100));
+    FitnessData.mutate(['/api/recent-exercises'],rows=>[result,...rows.filter(row=>row.exercise.toLowerCase()!==result.exercise.toLowerCase())]);
+    FitnessData.invalidate(['/api/overview','/api/exercises',`/api/sets?exercise=${encodeURIComponent(result.exercise)}`,
+      `/api/day?date=${encodeURIComponent(result.activity_date)}`]);
+    FitnessData.invalidateWhere(key=>key.startsWith('/api/calendar?') || key.startsWith('/api/workout-sets?session='));
+    window.dispatchEvent(new CustomEvent('record-changed',{detail:{type:'set',record:result,activityDate:result.activity_date}}));
 
     lastSavedDetails.textContent = `${result.activity_date} · ${result.exercise} · ${describeSet(result)}`;
     lastSavedCard.hidden = false;
-    showSaveStatus(window.FITNESSOS_HOSTED ? "Saved to your account." : "Saved in this computer's database.", "success");
-    form.elements.reps.value = keepValues ? result.reps : "";
-    form.elements.load.value = keepValues ? result.load ?? "" : "";
+    showSaveStatus('Saved.', 'success');
+    if (!editedWhileSaving) {
+      form.elements.reps.value = keepValues ? result.reps : "";
+      form.elements.load.value = keepValues ? result.load ?? "" : "";
+    }
     window.dispatchEvent(new CustomEvent("set-saved", { detail: { ...result, keepValues } }));
-    await loadExercises();
-    await Promise.all([loadHistory(), loadRecentExercises(), loadOverview(), loadProgress()]);
+    if(location.hash==='#history')loadHistory();
+    if(location.hash==='#log')loadRecentExercises();
+    if(location.hash==='#home'||!location.hash)loadOverview();
+    window.FitnessMetrics?.mark('set confirmed',started);
     if (form.getClientRects().length) form.elements.reps.focus();
   } finally {
     window.FitnessDrafts?.failed(form);
-    for (const [field, disabled] of lockedFields) field.disabled = disabled;
+    setInFlight=false;
     for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false;
   }
 });
@@ -565,10 +657,13 @@ for (const button of document.querySelectorAll("[data-logout]")) {
     button.disabled = true;
     try {
       await window.FitnessDrafts?.clearAll();
+      window.FitnessData?.clear();
       const response = await fetch("/api/auth/logout", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
       });
       if (!response.ok) throw new Error("Sign out failed.");
+      const farewell=document.createElement('div');farewell.className='farewell-screen';farewell.setAttribute('role','status');farewell.textContent=`See you again, ${document.querySelector('#account-name').textContent.trim().split(/\s+/)[0]||'friend'}.`;document.body.append(farewell);
+      await new Promise(resolve=>setTimeout(resolve,900));
       window.location.replace("/login");
     } catch {
       button.textContent = "Sign out failed";
@@ -577,7 +672,20 @@ for (const button of document.querySelectorAll("[data-logout]")) {
   });
 }
 
-loadAccount();
-loadOverview();
-loadRecentExercises();
-loadExercises().then(() => Promise.all([loadHistory(), loadProgress()]));
+window.fitnessAccountReady=loadAccount();
+window.fitnessAccountReady.then(() => {
+  const route=location.hash.slice(1)||'home';
+  if(route==='home')loadOverview();
+  if(['log','exercises','make','history','progress'].includes(route)){
+    loadRecentExercises();loadExercises().then(()=>{
+      if(route==='history')loadHistory();if(route==='progress')loadProgress();
+    });
+  }
+});
+window.addEventListener('view-activated',event=>{
+  if(event.detail.route==='home')loadOverview();
+  if(event.detail.route==='log'){loadRecentExercises();loadExercises();}
+  if(event.detail.route==='history')loadExercises().then(loadHistory);
+  if(event.detail.route==='exercises')loadExercises();
+  if(event.detail.route==='progress')loadProgress();
+});

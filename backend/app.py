@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from time import time
+from time import time, perf_counter
 from urllib.parse import parse_qs, urlsplit
 
 try:
@@ -368,8 +368,9 @@ def overview(database=DATABASE):
         latest = connection.execute(
             "SELECT * FROM sets ORDER BY id DESC LIMIT 3"
         ).fetchall()
+        dates = [row[0] for row in connection.execute("SELECT DISTINCT activity_date FROM sets ORDER BY activity_date DESC")]
     return {"set_count": totals["set_count"], "active_days": totals["active_days"],
-            "recent_sets": [dict(row) for row in latest]}
+            "recent_sets": [dict(row) for row in latest], "activity_dates": dates}
 
 
 def list_favorites(database=DATABASE):
@@ -484,6 +485,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.send_header('X-Content-Type-Options', 'nosniff')
+        if hasattr(self, '_request_start'):
+            self.send_header('Server-Timing', f'app;dur={(perf_counter()-self._request_start)*1000:.1f}')
         if disposition:
             self.send_header("Content-Disposition", disposition)
         for name, value in extra_headers:
@@ -552,6 +555,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, [{**row, 'data': {key: value for key, value in row['data'].items() if key != 'image'}} for row in rows])
 
     def do_GET(self):
+        if not hasattr(self, '_request_start'):
+            self._request_start = perf_counter()
         if not self.valid_host():
             self.send_json(403, {"error": "Invalid local host."})
             return
@@ -598,12 +603,14 @@ class Handler(BaseHTTPRequestHandler):
                 "/shell.js": ("shell.js", "text/javascript; charset=utf-8"),
                 "/nutrition.js": ("nutrition.js", "text/javascript; charset=utf-8"),
                 "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                "/data_store.js": ("data_store.js", "text/javascript; charset=utf-8"),
                 "/features.js": ("features.js", "text/javascript; charset=utf-8"),
                 '/journal.js': ('journal.js', 'text/javascript; charset=utf-8'),
                 '/journal.html': ('journal.html', 'text/html; charset=utf-8'),
                 '/voice.js': ('voice.js', 'text/javascript; charset=utf-8'),
                 "/login.js": ("login.js", "text/javascript; charset=utf-8"),
                 "/style.css": ("style.css", "text/css; charset=utf-8"),
+                "/blackstone-tile.svg": ("blackstone-tile.svg", "image/svg+xml"),
             }
             if path in files:
                 filename, content_type = files[path]
@@ -676,6 +683,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": "Could not load local data. Try again."})
 
     def do_POST(self):
+        if not hasattr(self, '_request_start'):
+            self._request_start = perf_counter()
         if not self.valid_origin():
             self.send_json(403, {"error": "Invalid local origin."})
             return

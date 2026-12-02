@@ -9,6 +9,7 @@
   <script src="/appearance.js"></script>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/mobile.css">
+  <script src="/data_store.js" defer></script>
   <script src="/draft_store.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/features.js" defer></script>
@@ -28,18 +29,15 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">F</span><span>FitnessOS<small>Personal fitness space</small></span></div>
-      <p class="nav-label">Your space</p>
+      <a class="brand" href="#home" aria-label="FitnessOS — back to Overview"><span class="brand-mark">F</span><span>FitnessOS<small>Back to your space</small></span></a>
+      <p class="nav-label">Tools</p>
       <nav class="side-nav" aria-label="Main navigation">
         <a href="#home" data-nav="home">Overview</a><a href="#log" data-nav="log">Log a set</a><a href="#history" data-nav="history">History</a>
         <a href="#body" data-nav="body">Body</a><a href="#calories" data-nav="calories">Nutrition</a><a href="#make" data-nav="make">Make</a>
         <a href="#daily" data-nav="daily">Daily journal</a><a href="#workouts" data-nav="workouts">Workout sessions</a><a href="#foods" data-nav="foods">Food library</a><a href="#photos" data-nav="photos">Photos</a>
         <a href="#exercises" data-nav="exercises">Exercises</a><a href="#progress" data-nav="progress">Progress</a><a href="#reminders" data-nav="reminders">Reminders</a><a href="#settings" data-nav="settings">Settings</a><a href="#backup" data-nav="backup">Backup</a>
       </nav>
-      <p class="nav-label later-label">On the horizon</p>
-      <nav class="side-nav" aria-label="Planned features">
-        <a href="#coming/cardio">Cardio &amp; sports</a><a href="#log">Voice entry</a><a href="#coming/wearables">Wearables</a>
-      </nav>
+      <button class="sidebar-log" type="button" data-log-set>Log a set <kbd>Ctrl Shift K</kbd></button>
       <button class="sidebar-quick" data-quick-add type="button">+ Quick add <kbd>Ctrl K</kbd></button>
       <button class="logout-button" data-logout type="button">Sign out</button>
     </aside>
@@ -47,11 +45,11 @@
       <header class="topbar"><div class="mobile-brand">FitnessOS</div><nav id="location-trail" aria-label="Current location"></nav><button class="topbar-quick" data-quick-add type="button">+ Quick add <kbd>Ctrl K</kbd></button><span class="topbar-account">Signed in as <strong id="account-name">you</strong></span><button class="topbar-signout" data-logout type="button">Sign out</button></header>
       <main class="page">
         <section id="view-home" data-view="home" class="view">
-          <div class="page-heading"><span class="eyebrow">Your space</span><h1>Move, record, return.</h1><p>Your records stay in this computer's database until you export a backup.</p></div>
-          <div class="stat-grid"><div class="stat-card"><span>Sets logged</span><strong id="total-sets">—</strong></div><div class="stat-card"><span>Days with records</span><strong id="active-days">—</strong></div></div>
+          <div class="page-heading home-hero"><span class="eyebrow">Your space</span><h1 id="home-greeting">Ready when you are.</h1><p id="home-quote" class="home-quote"></p></div>
+          <div class="stat-grid"><div class="stat-card"><span>Sets logged</span><strong id="total-sets" class="skeleton-number">-</strong></div><div class="stat-card"><span>Days with sets</span><strong id="active-days" class="skeleton-number">-</strong></div><div class="stat-card"><span>Training streak</span><strong id="training-streak">-</strong><small id="streak-note" class="muted">Consecutive days with a saved set.</small></div></div>
           <div class="home-grid">
             <section class="card"><div class="section-head"><h2>Pick up where you left off</h2><a class="inline-link" href="#log">Log a set</a></div><p id="overview-status" class="muted" role="status"></p><ul id="overview-list" class="compact-list"></ul></section>
-            <section class="card prompt-card"><span class="eyebrow">Quick start</span><h2>What will you record?</h2><p>Open Quick add to jump straight to the right entry field.</p><div class="quick-links"><button class="primary-button" data-quick-add type="button">+ Quick add</button><a class="secondary-button" href="#workouts">Workouts</a></div></section>
+            <section class="card prompt-card"><span class="eyebrow">Quick start</span><h2>What will you record?</h2><p id="today-activity">Your activity today will appear here.</p><div class="quick-links"><a id="home-main-action" class="primary-link" href="#log">Log a set</a><button class="secondary-button" data-quick-add type="button">+ Quick add</button></div></section>
           </div>
         </section>
         <section id="view-page" data-view="page" class="view" hidden></section>
@@ -98,14 +96,14 @@
           <section class="card backup" aria-labelledby="backup-heading"><h2 id="backup-heading">Download and restore</h2><p>Download a JSON copy of sets, favorites, body and calorie entries, profile measurements, and workout templates. Restore previews the file and accepts it only when this database has no records. The backup also includes the daily journal, food library, workout sessions, and photos. Use Unlock photo export below before downloading a library that contains images. The downloaded JSON is not encrypted. Account credentials are not exported.</p><form id="backup-unlock-form"><label>Account password (required to export photos)<input name="password" type="password" autocomplete="current-password" required></label><button class="secondary-button" type="submit">Unlock photo export</button><p class="status" role="status"></p></form><button id="export-button" class="secondary-button" type="button">Download backup</button><label for="backup-file">Restore from a backup file</label><input id="backup-file" type="file" accept=".json,application/json"><div class="backup-actions"><button id="preview-button" class="secondary-button" type="button">Preview restore</button><button id="restore-button" class="danger-button" type="button" disabled>Restore these records</button></div><p id="backup-status" class="status" role="status" aria-live="polite"></p></section>
         </section>
         <section id="view-more" data-view="more" class="view" hidden>
-          <div class="page-heading"><span class="eyebrow">Explore</span><h1>More tools</h1><p>Open your current tools and see what is planned next.</p></div>
+          <div class="page-heading"><span class="eyebrow">Explore</span><h1>More tools</h1><p>A few more places to put your energy.</p></div>
           <div class="feature-grid"><a href="#daily" class="feature-card"><strong>Daily journal</strong><span>Water, sleep, steps, and feelings</span></a><a href="#workouts" class="feature-card"><strong>Workout sessions</strong><span>Record sets from a saved day</span></a><a href="#foods" class="feature-card"><strong>Food library</strong><span>Foods, portions, and nutrients</span></a><a href="#photos" class="feature-card"><strong>Private photos</strong><span>Categories and calendar</span></a>
             <a href="#exercises" class="feature-card"><strong>Exercises</strong><span>Favorites and common movements</span></a><a href="#progress" class="feature-card"><strong>Progress</strong><span>Review recorded activity</span></a><a href="#settings" class="feature-card"><strong>Settings</strong><span>Appearance and workspace</span></a><a href="#backup" class="feature-card"><strong>Backup</strong><span>Export and recover records</span></a>
             <a href="#make" class="feature-card"><strong>Make workouts</strong><span>Exercises and reusable days</span></a><a href="#body" class="feature-card"><strong>Body</strong><span>Measurements and trends</span></a><a href="#calories" class="feature-card"><strong>Nutrition</strong><span>Daily logged intake</span></a>
-            <a href="#coming/cardio" class="feature-card"><strong>Cardio &amp; sports</strong><span>Coming soon</span></a><a href="#reminders" class="feature-card"><strong>Reminders</strong><span>Choose times and messages</span></a><a href="#log" class="feature-card"><strong>Voice entry</strong><span>Prepare a set by voice</span></a><a href="#coming/wearables" class="feature-card"><strong>Wearables</strong><span>Coming soon</span></a>
+            <a href="#reminders" class="feature-card"><strong>Reminders</strong><span>Choose times and messages</span></a>
           </div>
         </section>
-        <section id="view-coming" data-view="coming" class="view" hidden><div class="coming-card"><span class="eyebrow">On the horizon</span><h1 id="coming-title">A new space</h1><p>This feature is coming soon!</p><a class="primary-link" href="#home">Back to overview</a></div></section>
+        <section id="view-coming" data-view="coming" class="view" hidden><div class="coming-card"><span class="eyebrow">Not here yet</span><h1 id="coming-title">A new space</h1><p>We'll make room for this later.</p><a class="primary-link" href="#home">Back to overview</a></div></section>
       </main>
       <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#home" data-nav="home">Home</a><a href="#log" data-nav="log">Log</a><a href="#history" data-nav="history">History</a><a href="#page/training" data-nav="page">Pages</a><a href="#more" data-nav="more">More</a></nav>
     </div>

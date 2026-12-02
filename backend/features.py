@@ -405,6 +405,11 @@ def validate_workspace(value):
         raise ValueError('Unsupported workspace version.')
     if value.get('density', 'comfortable') not in ('comfortable', 'compact'):
         raise ValueError('Invalid display density.')
+    if value.get('vibe', 'classic') not in ('classic', 'ember', 'electric', 'fierce'):
+        raise ValueError('Choose a supported visual theme.')
+    protein_goal = value.get('protein_goal_g')
+    if protein_goal is not None and (type(protein_goal) not in (int, float) or not math.isfinite(protein_goal) or not 1 <= protein_goal <= 500):
+        raise ValueError('Protein goal must be between 1 and 500 grams.')
     navigation = value.get('navigation', [])
     if not isinstance(navigation, list) or len(navigation) > 30 or any(not isinstance(item, str) or item not in ('home','log','history','body','calories','make','daily','workouts','foods','photos','exercises','progress','backup','settings','reminders') for item in navigation) or len(set(navigation)) != len(navigation):
         raise ValueError('Invalid navigation order.')

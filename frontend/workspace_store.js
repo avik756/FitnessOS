@@ -29,8 +29,8 @@ window.createWorkspaceStore = (state, revision, restore) => {
       const result=await response.json();
       if(!response.ok)throw new Error(response.status===409?'Another tab saved a newer layout. Download this draft and reload the saved layout.':result.error||'Save failed.');
       revision=result.revision;saved=number;baseline=snapshot;
-    }status.textContent='Workspace saved';try{sessionStorage.removeItem('fitnessos-layout-draft');}catch{}
-    }catch(error){blocked=true;retry.hidden=false;menu.open=true;status.textContent=`${error.message} Draft kept in this tab.`;}finally{running=false;}
+    }status.textContent='Workspace saved';bar.classList?.remove('needs-recovery');menu.open=false;try{sessionStorage.removeItem('fitnessos-layout-draft');}catch{}
+    }catch(error){blocked=true;bar.classList?.add('needs-recovery');retry.hidden=false;menu.open=true;status.textContent=`${error.message} Draft kept in this tab.`;}finally{running=false;}
   }
   function save(recordHistory=true){
     const current=JSON.stringify(state);if(recordHistory&&current!==previous){history.push(previous);if(history.length>30)history.shift();}previous=current;
