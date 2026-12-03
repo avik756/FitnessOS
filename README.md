@@ -1,19 +1,74 @@
-# Personal fitness app (working title: FitnessOS)
+# FitnessOS
 
-This is a personal fitness app project. The aim is to make workout logging quick and make previous activity easy to find and understand, especially on a phone.
+### A personal workspace for the body.
 
-## Status
+Log a set in seconds. See the work behind your progress. Bring training, food, body measurements, routines, and daily notes into one place that feels good to use on a phone.
 
-The project is in discovery and planning as far as this current commit is concerned, I do think i'll be making actual implemented tnagible progress before the next coding-cafe meeting. 
+[Open the hosted app](https://aviksfitnessos.vercel.app) · [Explore the changelog](CHANGELOG.md) · [Read the project direction](AGENTS.md)
 
-This commit right now is basically a list of .md files where I have given most of my time. I figure the most useful thing I can do here is describe each file more or less. 
+> **Project status:** Working personal prototype. The hosted app uses invited email links; public registration is closed. Some interactions still need real phone acceptance testing.
 
-.gitignore: just for safeguarding and not uploading any local files for cleanliness mostly.  
-DISCOVERY_QUESIONNARE.md: I am developing FitnessOS in an AI assisted manner, and due to midsem week I didn't get much time to make meaningful progress (until now) past planning. I had asked AI to generate a giant list of questions, no matter how detailed or general, which I would take the time to thoughtfully answer to the best of my ability. Working my way through this document has given me a clearer (than before) idea of what I want to implement and how I want to implement it. 
-followups.md: the questions which required more thought or research from me, or suggestions from that AI that required approval or consent were put in a document called followups, which I went through and appropriately handled. 
-LEARNING_PLAN.md: While i am using AI assisted development, I do want to understand the code that I end up writing for this project, so I asked AI to make a list of the skills and technologies I have to gain and learn. This is that. As of this commit I am watching a tutorial on kivy, which is currently what I am leaning towards for making the project. 
-NEW_PROJECT_CONTEXT.md: is honestly an older document that I generated from an older chatGPT about this very project to contextualise a new chatGPT about the same. it doesn't hold much info that the other documents dont already convey or imply, but it has been part of the planning for sure. 
-GIT_GITHUB_CRASH_COURSE.md:  A coding-cafe stlye .md file which is designed to be a quick refresher to git and github for me. This is because despite having qualified for project track I am still relatively new to the terminal, git, github, docker, VMs, and other tools. The reason I know about them is because of MIT's Missing Semester Course, but that course isn't enough for comfortability. 
+## What you can do
 
+| Area | Current experience |
+| --- | --- |
+| **Training** | Log strength sets with recent exercises, load adjustments, repeat actions, history, and progress views. A device queue keeps new sets visible while uploads are pending. |
+| **Nutrition** | Record meals, track calories and nutrients, reuse personal foods, and set a daily protein goal. |
+| **Body & journal** | Record weight and measurements, water, sleep, steps, mood, energy, and daily check-ins. Browse activity by date. |
+| **Routines** | Save exercises, workouts, and days to make repeated sessions easier. |
+| **Pages** | Create personal pages and subpages with writing blocks, checklists, links, media embeds, and live recent-record blocks. |
+| **Your space** | Choose an appearance, font, layout, and display name. Use the app as an installable phone web app. |
 
-This is just an edit I am making after the initial commit to see whether I can commit this without any hiccups. 
+The interface uses classic browser JavaScript and CSS. A Python HTTP layer handles authentication and records. The local version stores data in SQLite; the hosted version uses private, account-owned PostgreSQL tables in Supabase. Vercel serves the hosted Python app and browser assets.
+
+```text
+frontend/   Browser UI, Pages, phone styling, and local set queue
+backend/    Python handlers, storage, domain logic, and tests
+api/        Vercel's Python entry point
+databases/  Ignored local SQLite files
+markdowns/  Implementation notes, plans, and demo guides
+```
+
+## Try it locally
+
+Requires Python. From the repository root in PowerShell:
+
+```powershell
+python -m backend.app
+```
+
+Open **http://127.0.0.1:8000**. The local app uses its own SQLite account and data; it does not connect to your hosted account. Stop the server with Ctrl+C.
+
+For a populated walkthrough using **fictional** records, create the demo database once, then launch it:
+
+```powershell
+python -m backend.create_demo_database
+. .\demo.ps1
+```
+
+On subsequent runs, use only `. .\demo.ps1`. Open **http://127.0.0.1:8001** and sign in with **Demo Athlete** / **DemoPass123!**. The generator refuses to overwrite an existing database. See [the demo database guide](markdowns/DEMO_DATABASE.md) for the data and alternate port instructions.
+
+## A five-minute demo
+
+1. Open **Home** to see the training summary, streak, and recent activity.
+2. Use **Log a set**; show recent exercise selection and the save state. The keyboard shortcut is **Ctrl+Shift+K** where the browser allows it.
+3. Open **History** and use a previous set again.
+4. Visit **Nutrition** and **Daily journal** to show how training sits alongside food and recovery.
+5. Create a **Page**, write a note, and add a live recent-sets block.
+6. Open **Settings** to show appearance, typography, and the saved display name.
+
+For a dependable presentation, use the fictional local database to browse established history. The hosted account is useful for showing email sign-in and cross-device persistence after you have checked its login on your own device.
+
+## Data and current limits
+
+- Hosted access is invitation only. The sign-in page sends an email link to the invited address; Google sign-in is not offered in the current UI.
+- New strength sets first commit to an account-scoped IndexedDB queue, then upload while the app is open. The UI distinguishes pending, rejected, and confirmed sets. Other record writes still require a connection.
+- The queue is a bounded reliability feature, not a complete offline copy of the account. A browser storage clear or eviction can remove unsent sets. The installed app still needs the network to relaunch and authenticate.
+- Hosted photos use private storage, but hosted JSON backups exclude photo files. Media links embedded in Pages are external HTTPS URLs.
+- Voice commands, predictive training guidance, and adaptive reminders are future work. A voice parser exists in source, but there is no current voice-prompt workflow in the app.
+
+See [local set sync](markdowns/LOCAL_SET_SYNC.md) for the exact upload model and remaining device checks. The [changelog](CHANGELOG.md) records shipped increments and historical decisions.
+
+## Why this exists
+
+FitnessOS started with a simple question: *what if recording your health felt as natural as writing in your own notebook?* It is a learning project and a product experiment, built to make daily entry fast while giving past records a useful home.
