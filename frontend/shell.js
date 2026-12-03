@@ -107,6 +107,15 @@
   const preview=document.createElement('section');preview.className='card settings-preview';preview.id='settings-preview';
   preview.innerHTML='<span class="eyebrow">Live preview</span><h2>Make the space yours.</h2><p>A good plan starts with one honest entry.</p><div class="preview-row"><span class="preview-number">07</span><div><strong>Sets this week</strong><small>Keep showing up.</small></div></div><button type="button" class="primary-button">Sample button</button>';
   settings.querySelector('.settings-grid').prepend(preview);
+  const identity=document.createElement('section');identity.className='card';
+  identity.innerHTML='<h2>Your name</h2><form id="display-name-form"><label>What should we call you?<input name="display_name" maxlength="80" autocomplete="nickname" required></label><button class="secondary-button">Save name</button><p class="muted">Used in greetings and your Pages. Your sign-in email stays unchanged.</p></form>';
+  settings.querySelector('.settings-grid').prepend(identity);
+  const nameInput=identity.querySelector('input');
+  const namePrompt=document.createElement('a');namePrompt.href='#settings';namePrompt.className='inline-link';namePrompt.textContent='Make this your space — add your name';document.querySelector('#home-greeting').after(namePrompt);
+  function applyName(){const name=window.fitnessWorkspace?.state.display_name?.trim()||window.fitnessIdentityName||'friend';document.querySelector('#account-name').textContent=name;nameInput.value=window.fitnessWorkspace?.state.display_name||'';namePrompt.hidden=Boolean(nameInput.value);window.dispatchEvent(new Event('fitness-account-ready'));if(!location.hash||location.hash==='#home')loadOverview();}
+  identity.querySelector('form').onsubmit=event=>{event.preventDefault();if(!window.fitnessWorkspace)return;const name=nameInput.value.trim();if(!name)return;window.fitnessWorkspace.state.display_name=name;window.fitnessWorkspace.persist();applyName();};
+  window.addEventListener('workspace-ready',applyName);window.addEventListener('workspace-reset',applyName);
+
   const vibeSelect=document.createElement('select');vibeSelect.id='settings-vibe';
   for(const [value,label] of [['classic','Classic · monochrome'],['ember','Ember · warm'],['electric','Electric · cool'],['fierce','Fierce · bold wallpaper']])vibeSelect.add(new Option(label,value));
   vibeLabel.append(vibeSelect);settings.querySelector('#settings-theme').closest('label').after(vibeLabel);

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-03 - Interactive training records in Pages
+
+- Live set blocks now read the same persistent training cache/outbox as History, label pending uploads, and provide exercise-filtered logging and Use again through the existing editor. Blocks show up to eight records with History as the full view; snapshots remain separate. Refreshing a block preserves the surrounding writing canvas.
+
+## 2026-12-03 - Durable local strength-set queue
+
+- Added account-scoped IndexedDB training snapshots and create-set commands. Local commit happens before the form clears; upload confirmation, rejection and uncertain network outcomes remain distinct. Stable retry IDs survive reloads and the backend checks the expected account before applying commands. A Set sync disclosure exposes pending/rejected entries, retry and correction controls. Photos and other record mutations remain outside the queue.
+- Added sign-out/export/restore guards for unresolved commands, cache cleanup at sign-out, and same-origin cross-tab notifications. Background uploads require an open app; first authentication and offline relaunch are not replaced by this increment. Remote snapshots refresh on use; an empty queue is never presented as full-account synchronization.
+- Validation: six JS suites including queue recovery and local-submit cases pass; 54 Python checks pass, three hosted integration checks skip without credentials, and six HTTP checks remain blocked by Windows sockets. Browser/real IndexedDB and phone review are pending. See markdowns/LOCAL_SET_SYNC.md.
+
+## 2026-12-03 - Sign-in, personal names and shell fixes
+
+- Removed the Google action from hosted sign-in, removed logo hover tilt and the duplicate topbar Quick add, centred rotating chevrons, made page-icon backgrounds transparent, and added context/activity marks to the home statistics.
+- Added a display-name form in Settings and a home prompt. Names use existing validated, revisioned account workspace storage; email is no longer used as the greeting fallback. Hardened Ctrl+Shift+K with capture, physical-key matching and a route fallback; browser interception remains to be checked on the user's browser.
+
 ## 2026-12-02 - Hosted identity and private photo increment
 
 - Added a Google PKCE sign-in start and callback to the hosted Python boundary while keeping invited email-link sign-in. The verifier stays in a short-lived HttpOnly cookie; the resulting Supabase identity must pass the existing verified-email allowlist before a session is issued.

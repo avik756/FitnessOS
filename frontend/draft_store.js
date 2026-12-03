@@ -114,7 +114,7 @@
     await keep(entry);entry.saving=true;
     return entry.pending.key;
   }
-  async function saved(form) {
+  async function saved(form, local = false) {
     const entry=forms.get(form.id);if(!entry)return;
     const old=entry.pending?.payload;
     const changed=old && [...Object.entries(old)].some(([name,value])=>{
@@ -123,7 +123,7 @@
     });
     entry.pending=null;entry.saving=false;entry.dirty=false;
     await enqueue(entry,async()=>{
-      try{await storage(form.id,'delete');report(entry,'Saved to the connected server.');}
+      try{await storage(form.id,'delete');report(entry,local?'Saved on this device. Upload queued.':'Saved to the connected server.');}
       catch{report(entry,'Saved to the server, but could not clear the device draft. Check History before restoring it.');}
     });
     if(changed)await keep(entry);
@@ -135,7 +135,7 @@
       await enqueue(entry,()=>storage(entry.form.id,'delete'));entry.dirty=false;entry.pending=null;entry.recovery=null;
     }
   }
-  window.FitnessDrafts={ready,activate,prepare,saved,capture,clearAll,
+  window.FitnessDrafts={ready,activate,prepare,saved,queued:form=>saved(form,true),capture,clearAll,
     hasDrafts:()=>[...forms.values()].some(e=>e.dirty || e.recovery || e.pending),
     failed(form){const e=forms.get(form.id);if(e?.pending){e.saving=false;report(e,'Save not confirmed. Retry the same values or review the pending set.');}},
     rejected(form){const e=forms.get(form.id);if(e){e.pending=null;e.saving=false;return keep(e);}},

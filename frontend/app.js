@@ -42,11 +42,12 @@ async function apiFetch(path, options = {}) {
   return response;
 }
 async function readCached(path, {fresh=false, maxAge=30000}={}) {
-  return FitnessData.get(path, async()=>{
-    const response=await apiFetch(path,{cache:'no-store'});
+  const loader=()=>FitnessData.get(path, async()=>{
+    const response=await apiFetch(path,{cache:'no-store',signal:window.AbortSignal?.timeout(10000)});
     if(!response.ok)throw new Error('Records could not be loaded.');
     return response.json();
   },{fresh,maxAge});
+  return window.FitnessLocalSets ? FitnessLocalSets.read(path,loader,{fresh}) : loader();
 }
 
 function showSaveStatus(message, kind = "") {
@@ -183,17 +184,18 @@ quickDialog.addEventListener("click", (event) => {
   if (event.target === quickDialog) quickDialog.close();
 });
 document.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "k") {
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.code === "KeyK" || event.key?.toLowerCase() === "k")) {
     event.preventDefault();
     if(quickDialog.open)quickDialog.close();
-    window.openSetEditor?.();
+    if (window.openSetEditor) window.openSetEditor();
+    else location.hash = "#log";
     return;
   }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+  if ((event.ctrlKey || event.metaKey) && (event.code === "KeyK" || event.key?.toLowerCase() === "k")) {
     event.preventDefault();
     if (quickDialog.open) quickDialog.close(); else openQuickAdd();
   }
-});
+}, true);
 document.querySelector('[data-log-set]')?.addEventListener('click',()=>window.openSetEditor?.());
 
 async function loadAccount() {
@@ -204,10 +206,12 @@ async function loadAccount() {
       window.location.replace("/login");
       return;
     }
-    document.querySelector("#account-name").textContent = status.name;
+    window.fitnessIdentityName = status.name?.includes("@") ? "" : status.name;
+    document.querySelector("#account-name").textContent = window.fitnessIdentityName || "friend";
     window.dispatchEvent(new Event('fitness-account-ready'));
     window.FitnessData.activate(status.draft_scope);
     await window.FitnessDrafts?.activate(status.draft_scope);
+    await window.FitnessLocalSets?.activate(status.draft_scope);
   } catch {
     document.querySelector("#account-name").textContent = "you";
     window.FitnessData?.clear();
@@ -229,6 +233,9 @@ async function loadOverview() {
     document.querySelector("#total-sets").textContent = overview.set_count;
     document.querySelector("#active-days").textContent = overview.active_days;
     const recorded=new Set(overview.activity_dates||[]);
+    const strip=document.querySelector('#activity-strip');
+    if(strip){strip.replaceChildren();for(let offset=13;offset>=0;offset--){const d=new Date();d.setDate(d.getDate()-offset);const day=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');const cell=document.createElement('i');cell.className=recorded.has(day)?'active':'';cell.title=`${day}: ${recorded.has(day)?'set recorded':'no set recorded'}`;cell.setAttribute('aria-label',cell.title);strip.append(cell);}}
+
     const dayBefore=day=>new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7))-1,Number(day.slice(8))-1)).toISOString().slice(0,10);
     let cursor=recorded.has(localToday)?localToday:dayBefore(localToday),streak=0;
     while(recorded.has(cursor)){streak++;cursor=dayBefore(cursor);}
@@ -238,7 +245,7 @@ async function loadOverview() {
     const list = document.querySelector("#overview-list");
     list.replaceChildren();
     for (const set of overview.recent_sets){
-      const item=setTextRow(list,set.exercise,`${set.activity_date} · ${describeSet(set)}`);
+      const item=setTextRow(list,set.exercise,`${set.activity_date} · ${describeSet(set)}${set.local_state ? " · Upload pending" : ""}`);
       const use=document.createElement('button');use.type='button';use.className='secondary-button overview-repeat';use.textContent='Use again';use.setAttribute('aria-label',`Use ${set.exercise} again`);
       use.onclick=()=>{fillFromSavedSet(set);form.elements.activity_date.value=localToday;form.dispatchEvent(new Event('input',{bubbles:true}));};item.append(use);
     }
@@ -398,7 +405,7 @@ async function loadHistory() {
     const sets = await readCached(path);
     historyList.replaceChildren();
     for (const set of sets) {
-      const item = setTextRow(historyList, set.exercise, `${set.activity_date} · ${describeSet(set)}`);
+      const item = setTextRow(historyList, set.exercise, `${set.activity_date} · ${describeSet(set)}${set.local_state ? " · Upload pending" : ""}`);
       const repeat = document.createElement("button");
       repeat.type = "button";
       repeat.className = "secondary-button repeat-button";
@@ -408,8 +415,8 @@ async function loadHistory() {
       item.append(repeat);
     }
     historyStatus.textContent = exercise
-      ? `${sets.length} saved sets for ${exercise}.`
-      : sets.length ? "Showing the latest 100 saved sets. Choose an exercise to see all of its sets." : "No sets saved yet.";
+      ? `${sets.length} available sets for ${exercise}. Pending uploads are labelled.`
+      : sets.length ? "Showing up to 100 available sets. Pending uploads are labelled; choose an exercise for its history." : "No sets saved yet.";
   } catch {
     historyStatus.textContent = "History could not be loaded. Try Refresh.";
   }
@@ -483,7 +490,7 @@ document.querySelector("#repeat-values").addEventListener("click", () => {
 });
 historyFilter.addEventListener("change", loadHistory);
 progressExercise.addEventListener("change", loadProgress);
-document.querySelector("#refresh-button").addEventListener("click", loadHistory);
+document.querySelector("#refresh-button").addEventListener("click", async()=>{await window.FitnessLocalSets?.clearReads();FitnessData.invalidateWhere(key=>key.startsWith("/api/sets"));loadHistory();});
 
 const pendingSets=document.createElement('ul');
 pendingSets.className='pending-sets compact-list';
@@ -511,6 +518,20 @@ form.addEventListener("submit", async (event) => {
     let requestId;
     try { if (window.FitnessDrafts) requestId = await window.FitnessDrafts.prepare(form, set); }
     catch (error) { showSaveStatus(error.message, 'error'); return; }
+    if(window.FitnessLocalSets?.available) {
+      requestId ||= crypto.randomUUID();
+      try { await FitnessLocalSets.enqueue(set,requestId); }
+      catch(error){showSaveStatus(error.message,'error');return;}
+      await window.FitnessDrafts?.queued(form);
+      lastSavedSet=set;
+      lastSavedDetails.textContent=`${set.activity_date} · ${set.exercise} · ${describeSet(set)} — saved on this device`;
+      lastSavedCard.hidden=false;
+      showSaveStatus('Saved on this device. Upload queued.','success');
+      form.elements.reps.value=keepValues?set.reps:'';
+      form.elements.load.value=keepValues?set.load:'';
+      window.dispatchEvent(new CustomEvent('set-queued',{detail:{...set,keepValues}}));
+      return;
+    }
     pendingRow=requestId?pendingByRequest.get(requestId):null;
     if(pendingRow){pendingRow.className='set-pending';pendingRow.querySelector('.set-state').textContent='Saving…';pendingRow.querySelector('button').hidden=true;}
     else {
@@ -636,11 +657,14 @@ document.querySelector("#preview-button").addEventListener("click", async () => 
 });
 restoreButton.addEventListener("click", async () => {
   if (!previewedBackup) return;
+  if(await window.FitnessLocalSets?.hasPending()){backupStatus.textContent="Sync or review queued sets before restoring.";return;}
   restoreButton.disabled = true;
   backupStatus.textContent = "Restoring…";
   try {
     const result = await postBackup("/api/restore", previewedBackup);
     previewedBackup = null;
+    await window.FitnessLocalSets?.clearReads();
+    FitnessData.invalidateWhere(()=>true);
     window.dispatchEvent(new Event("records-changed"));
     backupStatus.textContent = `Restored ${result.restored} sets and ${result.favorites_restored} favorites. All record types restored. Review History, Daily journal, Workouts, Food library, and Photos.`;
     await loadExercises();
@@ -653,6 +677,7 @@ restoreButton.addEventListener("click", async () => {
 
 for (const button of document.querySelectorAll("[data-logout]")) {
   button.addEventListener("click", async () => {
+    if(await window.FitnessLocalSets?.hasPending()){alert('Sets on this device still need syncing or review. Open Set sync before signing out.');return;}
     if (window.FitnessDrafts?.hasDrafts() && !confirm('Sign out and discard unsaved device drafts? Cancel to save or review them first.')) return;
     button.disabled = true;
     try {
@@ -662,6 +687,7 @@ for (const button of document.querySelectorAll("[data-logout]")) {
         method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
       });
       if (!response.ok) throw new Error("Sign out failed.");
+      if(window.FitnessLocalSets?.available)await FitnessLocalSets.clear();
       const farewell=document.createElement('div');farewell.className='farewell-screen';farewell.setAttribute('role','status');farewell.textContent=`See you again, ${document.querySelector('#account-name').textContent.trim().split(/\s+/)[0]||'friend'}.`;document.body.append(farewell);
       await new Promise(resolve=>setTimeout(resolve,900));
       window.location.replace("/login");
@@ -689,3 +715,23 @@ window.addEventListener('view-activated',event=>{
   if(event.detail.route==='exercises')loadExercises();
   if(event.detail.route==='progress')loadProgress();
 });
+
+// Device queue remains visible across routes; remote snapshots are refreshed separately.
+const syncDetails=document.createElement('details');syncDetails.className='set-sync';
+const syncTitle=document.createElement('summary');syncTitle.textContent='Set sync';
+const syncNote=document.createElement('p');syncNote.className='muted';
+syncNote.textContent='Recent training records are kept in this browser. Uploads run while the app is open. Other record types still save online. Sign-out clears this record cache after all queued sets are resolved.';
+const syncList=document.createElement('ul');syncList.className='compact-list';
+const syncRetry=document.createElement('button');syncRetry.type='button';syncRetry.className='text-button';syncRetry.textContent='Retry uploads';syncRetry.onclick=()=>window.FitnessLocalSets?.flush();
+syncDetails.append(syncTitle,syncNote,syncList,syncRetry);document.querySelector('.topbar').after(syncDetails);
+let localRefreshTimer;
+async function renderSetSync(){
+  const rows=await FitnessLocalSets.rows();const waiting=rows.filter(row=>row.state==='pending'),failed=rows.filter(row=>row.state==='rejected');
+  syncTitle.textContent=!FitnessLocalSets.available?'Set sync · device storage unavailable':failed.length?`Set sync · ${failed.length} need review`:waiting.length?`Set sync · ${waiting.length} pending`:'Set sync · uploads confirmed';
+  syncNote.textContent=FitnessLocalSets.issue||'Recent training records are kept in this browser. Uploads run while the app is open. Other record types still save online. Sign-out clears this record cache after all queued sets are resolved.';
+  syncList.replaceChildren();
+  for(const row of [...failed,...waiting]){const item=document.createElement('li');const label=document.createElement('span');label.textContent=`${row.payload.exercise} · ${describeSet(row.payload)} · ${row.error||'Saved on this device; upload pending'}`;item.append(label);
+    if(row.state==='rejected'){const review=document.createElement('button');review.type='button';review.textContent='Copy to editor';review.onclick=()=>fillFromSavedSet(row.payload);const discard=document.createElement('button');discard.type='button';discard.textContent='Dismiss rejected entry';discard.onclick=()=>{if(confirm('Remove this rejected device entry? Copy it to the editor first if you want to correct it.'))FitnessLocalSets.discardRejected(row.id);};item.append(review,discard);}syncList.append(item);}
+  if(failed.length)syncDetails.open=true;
+}
+window.addEventListener('local-sets-changed',()=>{clearTimeout(localRefreshTimer);localRefreshTimer=setTimeout(()=>{renderSetSync();const route=location.hash.slice(1)||'home';if(route==='history')loadHistory();if(route==='home')loadOverview();if(route==='log')loadRecentExercises();},80);});

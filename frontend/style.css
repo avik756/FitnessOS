@@ -694,7 +694,7 @@ input:not([type=checkbox]),select,textarea,.recent-button,.chip-button {backgrou
 /* Compact logging and readable history. */
 .sidebar .brand {border-radius:12px;transition:background .18s ease,transform .18s ease}
 .sidebar .brand:hover,.sidebar .brand:focus-visible {background:var(--hover);transform:translateX(2px)}
-.sidebar .brand:hover .brand-mark {transform:rotate(-8deg)}
+.sidebar .brand:hover .brand-mark {transform:none}
 .brand-mark {transition:transform .18s ease}
 .workspace-navigation:empty {display:none}
 #calorie-days:empty {display:none}
@@ -741,12 +741,8 @@ input:not([type=checkbox]),select,textarea,.recent-button,.chip-button {backgrou
 .auth-hosted .auth-card {width:min(100%,460px);padding:clamp(24px,4vw,38px)}
 .auth-hosted .auth-card h2 {margin:10px 0 8px;font-size:clamp(1.7rem,3vw,2rem)}
 .auth-hosted .auth-card > .muted {margin:0 0 21px;line-height:1.45}
-.auth-hosted #auth-form {display:flex;flex-direction:column}
-.auth-hosted .auth-google-button {width:100%;min-height:52px;margin-top:0}
-.auth-hosted .auth-divider {display:flex;align-items:center;gap:12px;margin:20px 0 8px;color:var(--muted);font-size:.78rem}
-.auth-hosted .auth-divider::before,.auth-hosted .auth-divider::after {content:"";height:1px;flex:1;background:var(--line)}
-.auth-hosted #auth-form > label[for="auth-name"] {margin:7px 0}
-.auth-hosted #auth-form .checkbox-row {margin:0 0 17px}
+.auth-hosted #auth-form > label[for="auth-name"] {margin:12px 0 7px}
+.auth-hosted #auth-form .checkbox-row {margin:18px 0 6px}
 .auth-hosted #auth-button {width:100%;min-height:50px;margin-top:12px}
 .auth-hosted #auth-status {margin:12px 0 0}
 .auth-hosted #auth-status:empty {display:none}
@@ -1064,3 +1060,16 @@ input:not([type=checkbox]),select,textarea,.recent-button,.chip-button {backgrou
 .custom-page-more:hover {background:var(--hover);color:var(--ink)}
 @media(max-width:760px) {.custom-page-more {visibility:visible}#view-page.document-page {margin:0;background:var(--surface)}#view-page .page-block-hover {opacity:1;pointer-events:auto}.page-empty-slot {border-color:var(--line)}}
 @media(prefers-reduced-motion:reduce) {#view-page .page-block,#view-page .page-block-hover,.page-empty-slot {transition:none}}
+
+/* Stable icon geometry: rotate the centred chevron, not a font glyph. */
+.side-nav .nav-group-toggle::after,.sidebar-pages-toggle::after {content:"";box-sizing:border-box;width:12px;height:12px;flex:0 0 12px;display:inline-block;background:currentColor;clip-path:polygon(15% 22%,50% 57%,85% 22%,95% 32%,50% 77%,5% 32%);transform-origin:50% 50%;vertical-align:middle;transition:transform .25s ease}
+#view-page .page-document-heading > .page-document-icon {background:transparent;border:0;box-shadow:none}
+.stat-card small {display:block;color:var(--muted);font-size:.75rem;line-height:1.5;margin-top:8px}
+.activity-strip {display:flex;gap:4px;margin-top:8px}
+.activity-strip i {width:12px;height:12px;border-radius:3px;background:var(--line)}
+.activity-strip i.active {background:var(--accent,var(--ink))}
+@media(prefers-reduced-motion:reduce){.side-nav .nav-group-toggle::after,.sidebar-pages-toggle::after{transition:none}}
+
+.set-sync {padding:8px 24px;border-bottom:1px solid var(--line);font-size:.8rem;color:var(--muted)}
+.set-sync summary {cursor:pointer}
+.set-sync ul {max-height:230px;overflow:auto}

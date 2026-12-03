@@ -407,6 +407,8 @@ def validate_workspace(value):
         raise ValueError('Invalid display density.')
     if value.get('vibe', 'classic') not in ('classic', 'ember', 'electric', 'fierce'):
         raise ValueError('Choose a supported visual theme.')
+    if not isinstance(value.get('display_name', ''), str) or len(value.get('display_name', '')) > 80 or any(ord(c) < 32 for c in value.get('display_name', '')):
+        raise ValueError('Display name must be text of at most 80 characters.')
     protein_goal = value.get('protein_goal_g')
     if protein_goal is not None and (type(protein_goal) not in (int, float) or not math.isfinite(protein_goal) or not 1 <= protein_goal <= 500):
         raise ValueError('Protein goal must be between 1 and 500 grams.')

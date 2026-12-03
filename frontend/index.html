@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/mobile.css">
   <script src="/data_store.js" defer></script>
   <script src="/draft_store.js" defer></script>
+  <script src="/local_sets.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/features.js" defer></script>
   <script src="/voice.js" defer></script>
@@ -42,11 +43,11 @@
       <button class="logout-button" data-logout type="button">Sign out</button>
     </aside>
     <div class="main-column">
-      <header class="topbar"><div class="mobile-brand">FitnessOS</div><nav id="location-trail" aria-label="Current location"></nav><button class="topbar-quick" data-quick-add type="button">+ Quick add <kbd>Ctrl K</kbd></button><span class="topbar-account">Signed in as <strong id="account-name">you</strong></span><button class="topbar-signout" data-logout type="button">Sign out</button></header>
+      <header class="topbar"><div class="mobile-brand">FitnessOS</div><nav id="location-trail" aria-label="Current location"></nav><span class="topbar-account">Signed in as <strong id="account-name">you</strong></span><button class="topbar-signout" data-logout type="button">Sign out</button></header>
       <main class="page">
         <section id="view-home" data-view="home" class="view">
           <div class="page-heading home-hero"><span class="eyebrow">Your space</span><h1 id="home-greeting">Ready when you are.</h1><p id="home-quote" class="home-quote"></p></div>
-          <div class="stat-grid"><div class="stat-card"><span>Sets logged</span><strong id="total-sets" class="skeleton-number">-</strong></div><div class="stat-card"><span>Days with sets</span><strong id="active-days" class="skeleton-number">-</strong></div><div class="stat-card"><span>Training streak</span><strong id="training-streak">-</strong><small id="streak-note" class="muted">Consecutive days with a saved set.</small></div></div>
+          <div class="stat-grid"><div class="stat-card"><span>Sets logged</span><strong id="total-sets" class="skeleton-number">-</strong><small>Across your recorded training</small></div><div class="stat-card"><span>Days with sets</span><strong id="active-days" class="skeleton-number">-</strong><small>Last 14 days</small><div id="activity-strip" class="activity-strip"></div></div><div class="stat-card"><span>Training streak</span><strong id="training-streak">-</strong><small id="streak-note" class="muted">Consecutive days with a saved set.</small></div></div>
           <div class="home-grid">
             <section class="card"><div class="section-head"><h2>Pick up where you left off</h2><a class="inline-link" href="#log">Log a set</a></div><p id="overview-status" class="muted" role="status"></p><ul id="overview-list" class="compact-list"></ul></section>
             <section class="card prompt-card"><span class="eyebrow">Quick start</span><h2>What will you record?</h2><p id="today-activity">Your activity today will appear here.</p><div class="quick-links"><a id="home-main-action" class="primary-link" href="#log">Log a set</a><button class="secondary-button" data-quick-add type="button">+ Quick add</button></div></section>

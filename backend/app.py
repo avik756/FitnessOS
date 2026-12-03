@@ -587,6 +587,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/mobile.css': ('mobile.css', 'text/css; charset=utf-8'),
                 '/mobile.js': ('mobile.js', 'text/javascript; charset=utf-8'),
                 '/draft_store.js': ('draft_store.js', 'text/javascript; charset=utf-8'),
+                '/local_sets.js': ('local_sets.js', 'text/javascript; charset=utf-8'),
                 '/pwa.js': ('pwa.js', 'text/javascript; charset=utf-8'),
                 '/sw.js': ('sw.js', 'text/javascript; charset=utf-8'),
                 '/offline.html': ('offline.html', 'text/html; charset=utf-8'),
@@ -728,6 +729,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if not self.current_user():
                 self.send_json(401, {"error": "Sign in to continue."})
+                return
+            expected_account = self.headers.get('X-FitnessOS-Account')
+            if expected_account and expected_account != self.current_user().get('draft_scope'):
+                self.send_json(403, {'error': 'Account changed. Sign back into the account that owns this device queue.'})
                 return
             if path in ('/api/photos/unlock', '/api/photos/lock'):
                 if not isinstance(data, dict):

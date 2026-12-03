@@ -122,6 +122,7 @@ window.addEventListener('set-saved', event => {
   if (event.detail.keepValues) form.elements.reps.focus();
   else setEditor.close();
 });
+window.addEventListener('set-queued',event=>{exerciseRequest++;lastValue.textContent='';if(!event.detail.keepValues)setEditor.close();else form.elements.reps.focus();});
 window.addEventListener('set-exercise-selected', prefillLastSet);
 window.addEventListener('set-draft-replaced', () => {
   exerciseRequest++;
@@ -196,5 +197,10 @@ const savedToast=document.createElement('p');savedToast.className='saved-toast';
 let savedToastTimeout;
 window.addEventListener('set-saved',event=>{
   savedToast.textContent=`Saved ${event.detail.exercise} · ${describeSet(event.detail)}`;savedToast.hidden=false;
+  clearTimeout(savedToastTimeout);savedToastTimeout=setTimeout(()=>savedToast.hidden=true,5000);
+});
+
+window.addEventListener('set-queued',event=>{
+  savedToast.textContent=`${event.detail.exercise} saved on this device · upload queued`;savedToast.hidden=false;
   clearTimeout(savedToastTimeout);savedToastTimeout=setTimeout(()=>savedToast.hidden=true,5000);
 });
